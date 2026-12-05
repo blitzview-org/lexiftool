@@ -93,15 +93,17 @@ default 30; `session-jpeg` takes every file the same number of times, at
 least that many commands in all) and `BENCH_LUA`.
 
 In CI (`.github/workflows/benchmark.yml`) the comparison runs after the
-standalone build of every push to master and of every version tag, on the
-Linux executable of that run, before the publishing job attaches
-executables and results to the pre-release or release; on master the
-Pages job (`.github/workflows/pages.yml`) then publishes chart and tables,
-together with the download pages of the executables and the C API zips
-(`tools/download_pages.lua`). Started by hand (workflow dispatch), it builds
-the executable itself (the build is reproducible: the same commit gives the
-same bytes as the published one) and shows the result in the job summary
-and as a run artifact; with the `publish` option it also refreshes the
-Pages site, the chart the README shows, without touching any release
-(the download pages are rebuilt from the latest-dev pre-release as it
-stands).
+standalone build of every push to master (`ci.yml`) and of every version
+tag (`release.yml`), on the Linux executable of that run, before the
+publishing job attaches executables and results to the pre-release or
+release; on master the Pages job (`.github/workflows/pages.yml`) then
+publishes chart and tables, together with the download pages of the
+executables and the C API zips (`tools/download_pages.lua`: the latest
+release and the development build). A release refreshes only the download
+pages; the chart there stays that of the development snapshot. Started by
+hand (workflow dispatch), it builds the executable itself (the build is
+reproducible: the same commit gives the same bytes as the published one)
+and shows the result in the job summary and as a run artifact; with the
+`publish` option it also refreshes the Pages site, the chart the README
+shows, without touching any release (the download pages are rebuilt from
+the latest release and the latest-dev pre-release as they stand).

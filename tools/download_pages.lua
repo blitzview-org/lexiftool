@@ -14,9 +14,13 @@
 --               and checksum always belong to the files behind the links.
 --
 --               Sections: each --tag starts one, with the files that follow
---               it; today only latest-dev, a "latest release" section is a
---               second --tag group (in the order given). Files are sorted
---               onto the pages by name:
+--               it, in the order given; the CI passes the latest release
+--               (when there is one) and then latest-dev, the development
+--               build. A section built from the same commit as an earlier
+--               one is left out, and the earlier one says so: the
+--               development build of a master that has not moved since the
+--               release would only repeat it under another version string.
+--               Files are sorted onto the pages by name:
 --                 lexiftool-capi-<platform>-<version>.zip  C API
 --                 lexiftool-<platform>-<version>.zip       executable
 --               platform linux, macos or windows; any other file, or a
@@ -98,6 +102,15 @@ while arg[i] do
     end
 end
 if #sections == 0 then usage('no --tag') end
+-- a section of the same commit as an earlier one is not shown
+for k, s in ipairs(sections) do
+    for j = 1, k - 1 do
+        if not sections[j].sameAs and s.commit and sections[j].commit == s.commit then
+            s.sameAs = sections[j]
+            break
+        end
+    end
+end
 for _, s in ipairs(sections) do
     if not (s.title and s.commit and s.date) then usage(s.tag .. ': --title, --commit and --date are required') end
     if not s.commit:match('^%x+$') or #s.commit < 7 then usage(s.tag .. ': not a commit: ' .. s.commit) end
@@ -180,23 +193,32 @@ local function page(kind)
         .. '<a href="' .. GH .. '">Repository</a></nav>')
     out('<h1>' .. esc(pg.heading) .. '</h1>')
     out('<p>' .. pg.intro .. '</p>')
-    for _, s in ipairs(sections) do
-        local short = s.commit:sub(1, 7)
-        out('<h2>' .. esc(s.title) .. ' <small class="meta">(' .. esc(s.version) .. ')</small></h2>')
-        out(string.format('<p class="meta">Built from commit <a href="%s/commit/%s"><code>%s</code></a> of %s; '
-            .. 'release page: <a href="%s/releases/tag/%s">%s</a>.</p>',
-            GH, esc(s.commit), esc(short), esc(dateText(s.date)), GH, esc(s.tag), esc(s.tag)))
-        if s.tag == 'latest-dev' then
-            out('<p>A snapshot of the latest commit on master, rebuilt on every push; not a release.</p>')
+    for si, s in ipairs(sections) do
+        if not s.sameAs then
+            local short = s.commit:sub(1, 7)
+            out('<h2>' .. esc(s.title) .. ' <small class="meta">(' .. esc(s.version) .. ')</small></h2>')
+            out(string.format('<p class="meta">Built from commit <a href="%s/commit/%s"><code>%s</code></a> of %s; '
+                .. 'release page: <a href="%s/releases/tag/%s">%s</a>.</p>',
+                GH, esc(s.commit), esc(short), esc(dateText(s.date)), GH, esc(s.tag), esc(s.tag)))
+            if s.tag == 'latest-dev' then
+                out('<p>A snapshot of the latest commit on master, rebuilt on every push; not a release.</p>')
+            end
+            for sj = si + 1, #sections do
+                if sections[sj].sameAs == s and sections[sj].tag == 'latest-dev' then
+                    out('<p>Master has not moved since this release: the '
+                        .. string.format('<a href="%s/releases/tag/latest-dev">development build</a>', GH)
+                        .. ' is the same commit.</p>')
+                end
+            end
+            out('<table><thead><tr><th>Platform</th><th>System requirements</th><th>File</th><th>Size</th><th>SHA-256</th></tr></thead><tbody>')
+            for _, p in ipairs(PLATFORMS) do
+                local f = s[kind][p.id]
+                out(string.format('<tr><td>%s</td><td>%s</td><td><a href="%s/releases/download/%s/%s">%s</a></td>'
+                    .. '<td class="n" title="%d bytes">%s</td><td class="sha"><code>%s</code></td></tr>',
+                    esc(p.name), esc(p[kind]), GH, esc(s.tag), esc(f.name), esc(f.name), f.size, sizeText(f.size), f.sha256))
+            end
+            out('</tbody></table>')
         end
-        out('<table><thead><tr><th>Platform</th><th>System requirements</th><th>File</th><th>Size</th><th>SHA-256</th></tr></thead><tbody>')
-        for _, p in ipairs(PLATFORMS) do
-            local f = s[kind][p.id]
-            out(string.format('<tr><td>%s</td><td>%s</td><td><a href="%s/releases/download/%s/%s">%s</a></td>'
-                .. '<td class="n" title="%d bytes">%s</td><td class="sha"><code>%s</code></td></tr>',
-                esc(p.name), esc(p[kind]), GH, esc(s.tag), esc(f.name), esc(f.name), f.size, sizeText(f.size), f.sha256))
-        end
-        out('</tbody></table>')
     end
     out('<p>Check a download: <code>sha256sum &lt;file&gt;</code> (Linux), <code>shasum -a 256 &lt;file&gt;</code> (macOS), '
         .. '<code>certutil -hashfile &lt;file&gt; SHA256</code> (Windows).</p>')
@@ -212,4 +234,9 @@ end
 
 page('app')
 page('capi')
-print(string.format('download_pages.lua: %d section(s) -> %s/download/index.html, %s/capi/index.html', #sections, outdir, outdir))
+local shown = 0
+for _, s in ipairs(sections) do
+    if not s.sameAs then shown = shown + 1 end
+end
+print(string.format('download_pages.lua: %d section(s), %d shown -> %s/download/index.html, %s/capi/index.html',
+    #sections, shown, outdir, outdir))

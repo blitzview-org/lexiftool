@@ -10,7 +10,7 @@ name: CI
 #   capi             C API, "rock" build against the rocks, per OS: its
 #                    tests and image_info against Perl's Image::ExifTool
 #                    (the embedded builds are packed and smoke-tested by
-#                    standalone, macos-smoke and windows-smoke; their full
+#                    build; their full
 #                    tests and ThreadSanitizer: capi.yml, manual)
 #   install          `make install` as a distribution package runs it, against
 #                    Ubuntu's packaged Lua 5.4 (shared liblua, pkg-config),
@@ -24,13 +24,9 @@ name: CI
 #   published-aur    master only: installs the published AUR packages in
 #                    an Arch container; red means an AUR update is due
 #                    (see the job's header)
-#   standalone       standalone executables (linux, macos, windows), matrix,
-#                    and in the same builder containers the C API's
-#                    embedded libraries as release zips (capi/package.sh)
-#   macos-smoke      runs the built macOS universal binary on a macOS runner,
-#                    and test_capi linked against the macOS C API zip
-#   windows-smoke    runs the built Windows executable on a Windows runner,
-#                    and test_capi linked (MSVC) against the Windows C API zip
+#   build            standalone executables and C API zips for linux, macos
+#                    and windows, smoke-tested on each system (build.yml:
+#                    standalone, macos-smoke, windows-smoke)
 #   benchmark        performance comparison with the Perl original on the
 #                    Linux executable of this run (benchmark.yml)
 #   publish-latest-dev  master: the rolling "latest-dev" pre-release with
@@ -40,7 +36,6 @@ name: CI
 #                    the benchmark chart the README and the release notes
 #                    show, and the download pages of the executables and
 #                    the C API zips (pages.yml)
-#   publish-release  version tag: the release, same contents
 #
 # Push to master and manual runs do everything; pull requests run lint +
 # test only (the standalone builds and the CLI reference runs are expensive
@@ -49,33 +44,25 @@ name: CI
 # newest commit is always available without waiting for a tagged version;
 # the benchmark runs in the same chain, on the same binaries, and its chart
 # is part of the pre-release -- what the README shows is measured on what
-# it offers. A version tag builds and publishes the release only: the
-# tagged commit has already been checked by its master run, and a release
-# should not wait for the test matrix.
-#
-# Tags: vX.Y.Z, X.Y the ExifTool version the port tracks, Z the port's
-# patch level. Z = 0 is the genesis tag on the bare vendor/exiftool commit
-# of that ExifTool version -- the base `git describe` counts from
-# (snapshots read v13.64.0-7-g7bc0992), not a release, so the tag filter
-# below leaves it out; Z >= 1 are the releases.
+# it offers. A version tag has a workflow of its own, release.yml: the
+# tagged commit has already been checked by its master run, so a release
+# builds (build.yml) and publishes only.
 
 on:
   push:
     branches: [master]
-    tags: ["v[0-9]+.[0-9]+.[1-9]*"]   # releases only, not the vX.Y.0 genesis tags
   pull_request:
   workflow_dispatch:
 
-# Read-only by default; only the publishing jobs write (the latest-dev
-# pre-release, the release assets of a version tag).
+# Read-only by default; only the publishing job writes (the latest-dev
+# pre-release).
 permissions:
   contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  # Cancel superseded runs. A tag
-  # run is never cancelled: a release upload may be in progress.
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  # Cancel superseded runs.
+  cancel-in-progress: true
 
 # Single Lua version by policy: Lua 5.5 only, no version matrix (unlike the
 # lua-lpcre/lua-compress reference workflows, which test every Lua version).
@@ -99,8 +86,6 @@ concurrency:
 jobs:
   lint:
     name: lint
-    # See the workflow header: a v* tag builds the releases only.
-    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -129,8 +114,6 @@ jobs:
 
   test:
     name: test (${{ matrix.os }})
-    # See the workflow header: a v* tag builds the releases only.
-    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     strategy:
       fail-fast: false
       matrix:
@@ -407,8 +390,8 @@ jobs:
   cli-golden:
     name: cli-golden (${{ matrix.os }})
     # See the workflow header: the reference run is too expensive for every
-    # PR, and a v* tag builds the releases only.
-    if: ${{ github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/') }}
+    # PR.
+    if: github.event_name != 'pull_request'
     strategy:
       fail-fast: false
       matrix:
@@ -718,13 +701,13 @@ jobs:
   # cli-golden reference does. The embedded libraries (built in the
   # standalone builder containers) and the ThreadSanitizer runs are the
   # manual workflow capi.yml, to be run before a release. The embedded
-  # libraries are also built, packed and published by the standalone job
-  # (it has the builder images already) and tested against their zips by
-  # standalone, macos-smoke and windows-smoke.
+  # libraries are also built, packed and published by build.yml's
+  # standalone job (it has the builder images already) and tested against
+  # their zips by standalone, macos-smoke and windows-smoke.
   capi:
     name: capi (${{ matrix.os }})
-    # As cli-golden: not for pull requests, not for a release tag.
-    if: ${{ github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/') }}
+    # As cli-golden: not for pull requests.
+    if: github.event_name != 'pull_request'
     strategy:
       fail-fast: false
       matrix:
@@ -996,8 +979,8 @@ jobs:
   #     them; one source for all is simpler.)
   install:
     name: install (make install, Ubuntu Lua 5.4)
-    # As capi: not for pull requests, not for a release tag.
-    if: ${{ github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/') }}
+    # As capi: not for pull requests.
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -1147,7 +1130,7 @@ jobs:
   # Both published packages build GitHub master (the scm rockspec's
   # master.zip, lexiftool-git's git source), which on a push to master is
   # the pushed commit (or a newer one, if another push followed). Master
-  # only, like publish-latest-dev/pages below: not for tags, not for pull
+  # only, like publish-latest-dev/pages below: not for pull
   # requests. Neither job needs anything before it and nothing needs them;
   # they start right away alongside lint/test/....
   #
@@ -1618,267 +1601,22 @@ jobs:
           poison "$work/example" "$img" | grep '^Make	' > /dev/null
           echo "AUR packages OK"
 
-  # Standalone executables (see standalone/README.md): built with podman on
-  # an ubuntu runner, rebuilt in a fresh container to prove the build is
-  # reproducible, smoke-tested and uploaded as a run artifact; the
-  # publishing jobs at the end attach them to the latest-dev pre-release or
-  # the release. One matrix job, one entry per platform in the UI; the
-  # platform-specific steps are selected with `if`.
-  #
-  # In the same job, with the builder image already built: the C API's
-  # embedded libraries for the platform (capi/build-<platform>.sh embedded)
-  # and their release zip (capi/package.sh, lexiftool-capi-<platform>-
-  # <version>.zip), rebuilt as well to prove it reproducible, tested
-  # against the zip where the runner can (Linux natively, the Windows test
-  # programs -- linked against the very files of the zip -- under wine;
-  # macOS and Windows natively in macos-smoke and windows-smoke) and
-  # uploaded as lexiftool-capi-<platform>-<sha>, which the publishing jobs'
-  # pattern picks up together with the executables.
+  # The standalone executables and the C API zips of this commit, built,
+  # checked for reproducibility and smoke-tested on all three systems
+  # (build.yml, the same jobs release.yml runs for a version tag); the
+  # publishing jobs below attach them to the latest-dev pre-release.
   #
   # Not run for pull requests: the builds take up to an hour each and are
   # not a PR gate.
-  standalone:
-    name: standalone (${{ matrix.platform }})
+  build:
     if: github.event_name != 'pull_request'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: linux
-            exe: lexiftool
-          - platform: macos
-            exe: lexiftool
-          - platform: windows
-            exe: lexiftool.exe
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: true    # vendor/exiftool: test images for the smoke test
-          fetch-depth: 0      # full history + tags: the Makefile's SA_IDENTITY (git describe) needs both
-
-      - name: Build
-        run: make ${{ matrix.platform }}
-
-      - name: Verify the build is reproducible
-        run: |
-          # rebuild in a fresh container; executable and zip must not change
-          dist=dist-${{ matrix.platform }}
-          h1=$(sha256sum "$dist/${{ matrix.exe }}" "$dist"/*.zip)
-          rm -rf build/standalone "$dist"
-          make ${{ matrix.platform }} >/dev/null
-          h2=$(sha256sum "$dist/${{ matrix.exe }}" "$dist"/*.zip)
-          echo "run1: $h1"
-          echo "run2: $h2"
-          test "$h1" = "$h2"
-
-      - name: Check the universal binary (macOS)
-        if: matrix.platform == 'macos'
-        run: |
-          file dist-macos/lexiftool
-          file dist-macos/lexiftool | grep -q "Mach-O universal binary with 2 architectures"
-
-      - name: Smoke test (native Linux)
-        if: matrix.platform == 'linux'
-        run: sh standalone/smoke.sh dist-linux/lexiftool
-
-      - name: Smoke test (wine)
-        if: matrix.platform == 'windows'
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends wine wine64
-          WINEDEBUG=-all sh standalone/smoke.sh wine dist-windows/lexiftool.exe
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: lexiftool-${{ matrix.platform }}-${{ github.sha }}
-          path: dist-${{ matrix.platform }}/*.zip
-          if-no-files-found: error
-
-      - name: C API, embedded, and its release zip
-        # make capi-package-<platform>: capi/build-<platform>.sh embedded in
-        # the builder image of the steps above, then capi/package.sh, which
-        # checks the packed files once more and prints what it found: the
-        # shared libraries/DLLs they need (Linux: libc, libm, libpthread,
-        # no symbol newer than GLIBC_2.17; macOS: libSystem, both slices,
-        # minos 11.0; Windows: KERNEL32, msvcrt) and that only lexiftool_*
-        # is exported. On Linux the build also links the test programs on
-        # the host, through lexiftool.pc, test_hostlibs with the host's Lua
-        # 5.4 and zlib.
-        run: |
-          if [ "${{ matrix.platform }}" = linux ]; then
-            sudo apt-get update -qq
-            sudo apt-get install -y --no-install-recommends liblua5.4-dev zlib1g-dev pkg-config
-          fi
-          make capi-package-${{ matrix.platform }}
-
-      - name: C API, verify the build is reproducible
-        # rebuilt from scratch in fresh containers; the zip must not change
-        run: |
-          h1=$(sha256sum capi/build/dist/*.zip)
-          rm -rf capi/build
-          make capi-package-${{ matrix.platform }} > /dev/null
-          h2=$(sha256sum capi/build/dist/*.zip)
-          echo "run1: $h1"
-          echo "run2: $h2"
-          test "$h1" = "$h2"
-
-      - name: C API, test_capi against the zip (native Linux)
-        if: matrix.platform == 'linux'
-        run: sh capi/test-package.sh capi/build/dist/lexiftool-capi-linux-*.zip
-
-      - name: C API, test programs under wine (Windows)
-        # the MinGW programs of the build, linked against the static library
-        # and the DLL that capi/package.sh compared byte for byte with the
-        # zip's (wine installed by the smoke test above)
-        if: matrix.platform == 'windows'
-        run: make capi-test-wine
-
-      - name: Upload the C API zip
-        uses: actions/upload-artifact@v7
-        with:
-          name: lexiftool-capi-${{ matrix.platform }}-${{ github.sha }}
-          path: capi/build/dist/*.zip
-          if-no-files-found: error
-
-      - name: upload the C API test output
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: capi-package-${{ matrix.platform }}-test-${{ github.sha }}
-          path: |
-            capi/build/test*/
-          if-no-files-found: ignore
-
-  # The cross build cannot run Mach-O binaries on Linux: the functional test
-  # runs on a macOS runner (arm64 natively, the Intel slice via Rosetta).
-  macos-smoke:
-    name: macOS smoke
-    needs: standalone
-    if: github.event_name != 'pull_request'
-    runs-on: macos-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: true
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: lexiftool-macos-${{ github.sha }}
-          path: zip
-
-      - name: Smoke test (arm64)
-        run: |
-          unzip -o zip/*.zip -d zip
-          exe=$(ls zip/lexiftool-macos-*/lexiftool)
-          file "$exe"
-          sh standalone/smoke.sh "$exe"
-
-      - name: Smoke test (x86_64 via Rosetta)
-        # The Intel slice of the universal binary must run; a runner without
-        # Rosetta fails here rather than skipping the test. Installed only
-        # when missing, with retries (Apple's update catalog fails now and
-        # then).
-        run: |
-          if ! arch -x86_64 /usr/bin/true 2>/dev/null; then
-            for i in 1 2 3; do
-              sudo softwareupdate --install-rosetta --agree-to-license && break
-              sleep 30
-            done
-          fi
-          exe=$(ls zip/lexiftool-macos-*/lexiftool)
-          arch -x86_64 /usr/bin/true
-          sh standalone/smoke.sh arch -x86_64 "$exe"
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: lexiftool-capi-macos-${{ github.sha }}
-          path: capi-zip
-
-      - name: C API, test_capi against the zip (arm64, x86_64 via Rosetta)
-        # capi/test-package.sh: test_capi and example compiled with the
-        # runner's cc (universal) against the zip's archive and dylib, run
-        # natively and under Rosetta (installed by the step above)
-        run: sh capi/test-package.sh capi-zip/*.zip
-
-      - name: upload the C API test output
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: capi-package-macos-smoke-${{ github.sha }}
-          path: capi/build/test-package/out/
-          if-no-files-found: ignore
-
-  # The Windows executable runs under wine on the Linux build runner already;
-  # this job additionally runs it natively on a Windows runner.
-  windows-smoke:
-    name: Windows smoke
-    needs: standalone
-    if: github.event_name != 'pull_request'
-    runs-on: windows-latest
-    timeout-minutes: 20
-    steps:
-      - name: disable autocrlf
-        # the test images and the sources byte for byte (as capi.yml)
-        run: git config --global core.autocrlf false
-
-      - uses: actions/checkout@v7
-        with:
-          submodules: true
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: lexiftool-windows-${{ github.sha }}
-          path: zip
-
-      - name: Extract the archive
-        shell: pwsh
-        run: |
-          # Git Bash has neither unzip nor a zip-capable tar; PowerShell's
-          # Expand-Archive does the job.
-          Get-ChildItem zip/*.zip | ForEach-Object {
-            Expand-Archive -Path $_.FullName -DestinationPath zip -Force
-          }
-
-      - name: Smoke test (native Windows)
-        shell: bash
-        run: |
-          exe=$(ls zip/lexiftool-windows-*/lexiftool.exe)
-          sh standalone/smoke.sh "$exe"
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: lexiftool-capi-windows-${{ github.sha }}
-          path: capi-zip
-
-      - uses: ./.github/actions/msvc-dev-env
-
-      - name: remove conflicting Git link.exe
-        shell: bash
-        run: rm -f "/usr/bin/link.exe"
-
-      - name: C API, test_capi against the zip (MSVC)
-        # capi/test-package.sh: test_capi and example compiled with cl
-        # against the zip's lexiftool.lib, its lexiftool.dll next to them
-        shell: bash
-        run: sh capi/test-package.sh capi-zip/*.zip
-
-      - name: upload the C API test output
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: capi-package-windows-smoke-${{ github.sha }}
-          path: capi/build/test-package/out/
-          if-no-files-found: ignore
+    uses: ./.github/workflows/build.yml
 
   # Performance comparison with the Perl original (benchmark.yml), on the
   # Linux executable this run built -- so the chart belongs to exactly the
   # binaries published below.
   benchmark:
-    needs: standalone
+    needs: build
     if: github.event_name != 'pull_request'
     permissions:
       contents: read
@@ -1905,7 +1643,7 @@ jobs:
   # publishing a release creates the tag freely.
   publish-latest-dev:
     name: publish latest-dev
-    needs: [standalone, benchmark, macos-smoke, windows-smoke]
+    needs: [build, benchmark]
     if: github.ref == 'refs/heads/master'
     permissions:
       contents: write
@@ -1990,10 +1728,11 @@ jobs:
 
   # The Pages site (pages.yml): the benchmark page the README shows, and the
   # download pages for the executables and the C API zips (name, size,
-  # SHA-256, direct link into latest-dev), built from this run's artifacts.
-  # After publish-latest-dev, not alongside it: the pages link to the assets
-  # that job uploads, and must not go up before them. Master only; a
-  # failed publication leaves the previous site in place.
+  # SHA-256, direct link) -- the latest release, fetched from it, and the
+  # development build, from this run's artifacts. After publish-latest-dev,
+  # not alongside it: the pages link to the assets that job uploads, and
+  # must not go up before them. Master only; a failed publication leaves
+  # the previous site in place.
   pages:
     name: Pages site
     needs: publish-latest-dev
@@ -2003,49 +1742,3 @@ jobs:
       pages: write
       id-token: write
     uses: ./.github/workflows/pages.yml
-
-  # The release of a version tag: the same contents, created once, here
-  # (not by each matrix build, racing for it).
-  publish-release:
-    name: publish release
-    needs: [standalone, benchmark, macos-smoke, windows-smoke]
-    if: startsWith(github.ref, 'refs/tags/v')
-    permissions:
-      contents: write
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: lexiftool-*-${{ github.sha }}
-          merge-multiple: true
-          path: dist
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: benchmark-${{ github.sha }}
-          path: bench
-
-      - name: release notes
-        run: |
-          {
-            echo "Standalone executables for Linux (x86-64, glibc 2.17 or newer), macOS (11 or newer, universal) and Windows (x64): unzip and run, no Lua or Perl needed. Each archive holds a folder with the executable, the licenses and the license texts of the built-in components."
-            echo
-            echo "The \`lexiftool-capi-*\` archives hold the C API as a library for C and C++ programs (static and shared, everything built in, same platforms and system requirements as the executables), with its header, an example, the documentation and the same license texts; see [doc/capi.md](https://github.com/${{ github.repository }}/blob/$GITHUB_REF_NAME/doc/capi.md)."
-            echo
-            echo "Performance comparison with Perl ExifTool for this build: \`benchmark.svg\` and \`results.json\` below (the chart of the latest snapshot: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/)."
-          } > notes.md
-
-      - name: publish the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # created once, here, as a draft with all its assets, then
-          # published -- the page never shows it without its executables;
-          # the generated notes (the commits since the previous tag) follow
-          # the benchmark
-          gh release create "$GITHUB_REF_NAME" dist/*.zip bench/benchmark.svg bench/benchmark-dark.svg bench/results.json \
-            --draft --title "$GITHUB_REF_NAME" --notes-file notes.md --generate-notes
-          gh release edit "$GITHUB_REF_NAME" --draft=false

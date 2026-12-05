@@ -247,7 +247,8 @@ What a session leaves to the host process:
   (`<version>` as for the standalone executables: the tag of a release,
   the `git describe` identity otherwise); the
   [C API download page](https://blitzview-org.github.io/lexiftool/capi/)
-  lists those of latest-dev with size, SHA-256 and direct links. Each zip
+  lists those of the latest release and of latest-dev with size, SHA-256
+  and direct links. Each zip
   unpacks into one folder of its own name:
 
   ```

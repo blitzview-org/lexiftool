@@ -16,9 +16,10 @@ order, so the port follows upstream releases file by file (see
 ## Download
 
 [Prebuilt executables for Linux, Windows and macOS](https://blitzview-org.github.io/lexiftool/download/)
--- unzip and run, no Lua or Perl needed (see [Platforms](#platforms)). These
-are snapshots of the latest commit on master, rebuilt on every push;
-`lexiftool -ver -v` prints the build's identity. Tagged versions are on the
+-- unzip and run, no Lua or Perl needed (see [Platforms](#platforms)). The
+page offers the latest release and the development build, a snapshot of
+the latest commit on master rebuilt on every push; `lexiftool -ver -v`
+prints the build's identity. All versions are on the
 [releases page](../../releases).
 
 [The C API as a library for C and C++ programs](https://blitzview-org.github.io/lexiftool/capi/)

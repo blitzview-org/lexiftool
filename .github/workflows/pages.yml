@@ -6,27 +6,43 @@ name: Pages
 #                      the performance comparison (tools/bench_report.lua,
 #                      from the run's benchmark-<sha> artifact)
 #   download/          the standalone executables, and
-#   capi/              the C API zips of the latest-dev pre-release: file,
-#                      size, SHA-256, direct link (tools/download_pages.lua)
+#   capi/              the C API zips: file, size, SHA-256, direct link
+#                      (tools/download_pages.lua), first those of the
+#                      latest release (fetched from it; none yet: the
+#                      section is left out), then those of the latest-dev
+#                      pre-release, the development build
 #
 # A deployment replaces the whole site, so every deployment builds all of
-# it. Reusable only, two callers:
-#   ci.yml             on master, after publish-latest-dev: the zips are the
-#                      run's artifacts, i.e. exactly the files that job has
-#                      just attached to latest-dev -- the links on the pages
-#                      resolve from the moment they go up
+# it. Reusable only, three callers:
+#   ci.yml             on master, after publish-latest-dev: the development
+#                      build's zips are the run's artifacts, i.e. exactly
+#                      the files that job has just attached to latest-dev --
+#                      the links on the pages resolve from the moment they
+#                      go up
+#   release.yml        on a version tag, after publish-release: the new
+#                      release on the download pages at once; the
+#                      development build's zips are fetched from latest-dev
+#                      as it stands (from_release), and the chart is the
+#                      one the site already shows (chart_from_site), that of
+#                      the development snapshot
 #   benchmark.yml      started by hand with `publish`: a new chart; the zips
 #                      are fetched from the latest-dev pre-release as it
 #                      stands (from_release), the run itself publishes none
 #
 # Needs, once, in the repository settings: Pages -> Build and deployment ->
-# Source: GitHub Actions.
+# Source: GitHub Actions; and Environments -> github-pages -> Deployment
+# branches and tags: the branch master and the tag pattern v*, for
+# release.yml deploys from its tag (GitHub refuses any other ref).
 
 on:
   workflow_call:
     inputs:
       from_release:
-        description: take the zips from the published latest-dev pre-release instead of this run's artifacts
+        description: take the development build's zips from the published latest-dev pre-release instead of this run's artifacts
+        type: boolean
+        default: false
+      chart_from_site:
+        description: keep the benchmark page the site already shows instead of this run's benchmark report
         type: boolean
         default: false
 
@@ -54,10 +70,38 @@ jobs:
       - name: install Lua
         run: sudo apt-get install -y --no-install-recommends lua5.4
 
-      - uses: actions/download-artifact@v8
+      - name: the chart, from the site as it stands
+        # the four files the benchmark page consists of; should the site be
+        # unreachable (or not exist yet), this run's own report follows
+        id: chart_site
+        if: inputs.chart_from_site
+        continue-on-error: true
+        run: |
+          url="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
+          mkdir -p bench
+          for f in index.html benchmark.svg benchmark-dark.svg results.json; do
+            curl -fsSL --retry 3 -o "bench/$f" "$url/$f"
+          done
+
+      - name: the chart, from this run
+        if: ${{ !inputs.chart_from_site || steps.chart_site.outcome == 'failure' }}
+        uses: actions/download-artifact@v8
         with:
           name: benchmark-${{ github.sha }}
           path: bench
+
+      - name: the zips of the latest release
+        # `gh release view` without a tag: the latest release, never a
+        # pre-release (latest-dev) or a draft; none yet -> no section
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if tag=$(gh release view -R "$GITHUB_REPOSITORY" --json tagName --jq .tagName 2>/dev/null); then
+            gh release download "$tag" -R "$GITHUB_REPOSITORY" -p 'lexiftool-*.zip' -D rel
+            echo "$tag" > rel.tag
+          else
+            echo "no release yet"
+          fi
 
       - name: the zips, from this run
         if: ${{ !inputs.from_release }}
@@ -80,12 +124,17 @@ jobs:
         run: |
           mkdir site
           cp bench/index.html bench/benchmark.svg bench/benchmark-dark.svg bench/results.json site/
-          # the commit the zips were built from, and its date
+          # per section the commit the zips were built from, and its date
+          sections=()
+          if [ -s rel.tag ]; then
+            tag=$(cat rel.tag)
+            info=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq '.sha + " " + .commit.committer.date')
+            sections+=(--tag "$tag" --title "Latest release" --commit "${info%% *}" --date "${info#* }" rel/*.zip)
+          fi
           if [ "$FROM_RELEASE" = true ]; then ref=latest-dev; else ref=$GITHUB_SHA; fi
           info=$(gh api "repos/$GITHUB_REPOSITORY/commits/$ref" --jq '.sha + " " + .commit.committer.date')
-          commit=${info%% *} date=${info#* }
-          lua5.4 tools/download_pages.lua site \
-            --tag latest-dev --title "Development build" --commit "$commit" --date "$date" dist/*.zip
+          sections+=(--tag latest-dev --title "Development build" --commit "${info%% *}" --date "${info#* }" dist/*.zip)
+          lua5.4 tools/download_pages.lua site "${sections[@]}"
           ls -lR site
 
       - uses: actions/configure-pages@v6

@@ -1,0 +1,118 @@
+name: Release
+
+# The release of a version tag:
+#
+#   build            standalone executables and C API zips for linux, macos
+#                    and windows, smoke-tested on each system (build.yml,
+#                    the same jobs ci.yml runs on master)
+#   benchmark        performance comparison with the Perl original on the
+#                    Linux executable of this run (benchmark.yml)
+#   publish-release  the release: executables, C API zips, benchmark chart
+#                    and table
+#   pages            the Pages site, so that its download pages offer the
+#                    new release at once (pages.yml; the github-pages
+#                    environment must admit the tag, see there)
+#
+# Only build and publish: the tagged commit has already been checked by its
+# master run (ci.yml: lint, test, cli-golden, capi, install), and a release
+# should not wait for the test matrix again. Tag a commit whose master run
+# is green.
+#
+# Tags: vX.Y.Z, X.Y the ExifTool version the port tracks, Z the port's
+# patch level. Z = 0 is the genesis tag on the bare vendor/exiftool commit
+# of that ExifTool version -- the base `git describe` counts from
+# (snapshots read v13.64.0-7-g7bc0992), not a release, so the tag filter
+# below leaves it out; Z >= 1 are the releases.
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[1-9]*"]   # releases only, not the vX.Y.0 genesis tags
+
+# Read-only by default; only the publishing jobs write.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # never cancelled: a release upload may be in progress
+  cancel-in-progress: false
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+
+  # Performance comparison with the Perl original (benchmark.yml), on the
+  # Linux executable this run built -- so the chart belongs to exactly the
+  # binaries of the release.
+  benchmark:
+    needs: build
+    permissions:
+      contents: read
+      pages: write      # benchmark.yml's (manual-only) Pages job, granted or the call is refused
+      id-token: write
+    uses: ./.github/workflows/benchmark.yml
+    with:
+      artifact: lexiftool-linux-${{ github.sha }}
+
+  # The release: the same contents as ci.yml's latest-dev pre-release,
+  # created once, here (not by each matrix build, racing for it).
+  publish-release:
+    name: publish release
+    needs: [build, benchmark]
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: lexiftool-*-${{ github.sha }}
+          merge-multiple: true
+          path: dist
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: benchmark-${{ github.sha }}
+          path: bench
+
+      - name: release notes
+        run: |
+          {
+            echo "Standalone executables for Linux (x86-64, glibc 2.17 or newer), macOS (11 or newer, universal) and Windows (x64): unzip and run, no Lua or Perl needed. Each archive holds a folder with the executable, the licenses and the license texts of the built-in components."
+            echo
+            echo "The \`lexiftool-capi-*\` archives hold the C API as a library for C and C++ programs (static and shared, everything built in, same platforms and system requirements as the executables), with its header, an example, the documentation and the same license texts; see [doc/capi.md](https://github.com/${{ github.repository }}/blob/$GITHUB_REF_NAME/doc/capi.md)."
+            echo
+            echo "Performance comparison with Perl ExifTool for this build: \`benchmark.svg\` and \`results.json\` below (the chart of the latest snapshot: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/)."
+          } > notes.md
+
+      - name: publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # created once, here, as a draft with all its assets, then
+          # published -- the page never shows it without its executables;
+          # the generated notes (the commits since the previous tag) follow
+          # the benchmark
+          gh release create "$GITHUB_REF_NAME" dist/*.zip bench/benchmark.svg bench/benchmark-dark.svg bench/results.json \
+            --draft --title "$GITHUB_REF_NAME" --notes-file notes.md --generate-notes
+          gh release edit "$GITHUB_REF_NAME" --draft=false
+
+  # The Pages site (pages.yml), rebuilt once the release is out: its download
+  # pages list the latest release first, so the new one appears at once
+  # rather than with the next push to master. The development build comes
+  # from the latest-dev pre-release as it stands (from_release), and so does
+  # the chart: the site's benchmark page keeps showing the development
+  # snapshot (chart_from_site), as the README says.
+  pages:
+    name: Pages site
+    needs: publish-release
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml
+    with:
+      from_release: true
+      chart_from_site: true

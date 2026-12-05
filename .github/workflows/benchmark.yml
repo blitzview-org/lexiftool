@@ -8,11 +8,11 @@ name: Benchmark
 # into the job summary and a run artifact; the caller publishes it.
 #
 # Two ways in:
-#   workflow_call      from ci.yml, after the standalone job: the Linux
-#                      executable comes from that run's artifact, so the
-#                      numbers belong to exactly the binaries the run then
-#                      publishes (the latest-dev pre-release on master, the
-#                      release on a version tag)
+#   workflow_call      from ci.yml (master) and release.yml (version tag),
+#                      after build.yml: the Linux executable comes from that
+#                      run's artifact, so the numbers belong to exactly the
+#                      binaries the run then publishes (the latest-dev
+#                      pre-release, the release)
 #   workflow_dispatch  by hand: builds the Linux executable itself (make
 #                      linux, podman -- reproducible, so the same commit
 #                      gives the same bytes as the published one) and shows
