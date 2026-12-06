@@ -210,6 +210,88 @@ Known.GOLDEN['read/api-geodir-trunc-list/GPS.jpg'] = {
         { ref = { '[ExifTool]      Geolocation Country             : Falkland Islands' },
           test = { '[ExifTool]      Geolocation Country             : United Kingdom' } } } } }
 
+-- MISB.pm's %latInfo/%lonInfo print conversion calls Image::ExifTool::GPS::
+-- ToDMS, but MISB.pm never loads GPS.pm; unless something else in the
+-- process already loaded it, the conversion dies and exiftool drops every
+-- MISB latitude/longitude, together with the GPS Composite tags such as
+-- GPSPosition. The port loads GPS.lua where the conversion needs it and
+-- prints the coordinates (doc/differences.md "MISB coordinates").
+Known.WHY_MISB_COORDS = 'MISB.pm never loads GPS.pm, so its ToDMS print conversion dies and exiftool drops ' ..
+    'every MISB latitude/longitude and the GPS Composite tags that depend on them; the port loads GPS.lua ' ..
+    'and prints them'
+local function insertLines(after, ...)
+    return { { ref = { after }, test = { after, ... } } }
+end
+local function concatHunks(...)
+    local out = {}
+    for _, hunks in ipairs({ ... }) do
+        for _, h in ipairs(hunks) do out[#out + 1] = h end
+    end
+    return out
+end
+Known.GOLDEN['read/default/MISB.ts'] = {
+    form = 'upstream-fix', why = Known.WHY_MISB_COORDS,
+    edits = { ['stdout.txt'] = concatHunks(
+        insertLines('Image Coordinate System         : Geodetic WGS84',
+            'GPS Latitude                    : 54 deg 40\' 52.76" N',
+            'GPS Longitude                   : 110 deg 10\' 6.82" W'),
+        insertLines('Target Width                    : 0.00106403604174592',
+            'Frame Center Latitude           : 54 deg 44\' 56.84" N',
+            'Frame Center Longitude          : 110 deg 2\' 47.90" W'),
+        insertLines('Frame Center Elevation          : -4.52 m',
+            'Target Location Latitude        : 54 deg 44\' 56.84" N',
+            'Target Location Longitude       : 110 deg 2\' 47.90" W'),
+        insertLines('Warning                         : [minor] Use the ExtractEmbedded option to extract all timed metadata',
+            'GPS Position                    : 54 deg 40\' 52.76" N, 110 deg 10\' 6.82" W')) } }
+Known.GOLDEN['read/default/MISB2.ts'] = {
+    form = 'upstream-fix', why = Known.WHY_MISB_COORDS,
+    edits = { ['stdout.txt'] = concatHunks(
+        insertLines('Image Coordinate System         : ',
+            'GPS Latitude                    : 41 deg 8\' 37.84" N',
+            'GPS Longitude                   : 104 deg 48\' 20.15" W'),
+        insertLines('Target Width                    : 0',
+            'Frame Center Latitude           : 41 deg 8\' 17.91" N',
+            'Frame Center Longitude          : 104 deg 47\' 7.81" W'),
+        insertLines('Warning                         : [minor] Use the ExtractEmbedded option to extract all timed metadata',
+            'GPS Position                    : 41 deg 8\' 37.84" N, 104 deg 48\' 20.15" W')) } }
+Known.GOLDEN['read/a-u-ee-G1/MISB.ts'] = {
+    form = 'upstream-fix', why = Known.WHY_MISB_COORDS,
+    edits = { ['stdout.txt'] = concatHunks(
+        insertLines('[MISB]          Image Coordinate System         : Geodetic WGS84',
+            '[MISB]          GPS Latitude                    : 54 deg 40\' 52.76" N',
+            '[MISB]          GPS Longitude                   : 110 deg 10\' 6.82" W'),
+        insertLines('[MISB]          Target Width                    : 0.00106403604174592',
+            '[MISB]          Frame Center Latitude           : 54 deg 44\' 56.84" N',
+            '[MISB]          Frame Center Longitude          : 110 deg 2\' 47.90" W'),
+        insertLines('[MISB]          Frame Center Elevation          : -4.52 m',
+            '[MISB]          Target Location Latitude        : 54 deg 44\' 56.84" N',
+            '[MISB]          Target Location Longitude       : 110 deg 2\' 47.90" W'),
+        insertLines('[MISB]          Checksum                        : 7263',
+            '[Composite]     GPS Position                    : 54 deg 40\' 52.76" N, 110 deg 10\' 6.82" W')) } }
+Known.GOLDEN['read/a-u-ee-G1/MISB2.ts'] = {
+    form = 'upstream-fix', why = Known.WHY_MISB_COORDS,
+    edits = { ['stdout.txt'] = concatHunks(
+        insertLines('[MISB]          Image Coordinate System         : ',
+            '[MISB]          GPS Latitude                    : 41 deg 8\' 37.84" N',
+            '[MISB]          GPS Longitude                   : 104 deg 48\' 20.15" W'),
+        insertLines('[MISB]          Target Width                    : 0',
+            '[MISB]          Frame Center Latitude           : 41 deg 8\' 17.91" N',
+            '[MISB]          Frame Center Longitude          : 104 deg 47\' 7.81" W'),
+        insertLines('[MISB]          Image Coordinate System         : ',
+            '[MISB]          GPS Latitude                    : 41 deg 8\' 37.42" N',
+            '[MISB]          GPS Longitude                   : 104 deg 48\' 20.37" W'),
+        insertLines('[MISB]          Target Width                    : 0',
+            '[MISB]          Frame Center Latitude           : 41 deg 8\' 17.91" N',
+            '[MISB]          Frame Center Longitude          : 104 deg 47\' 7.82" W'),
+        insertLines('[MISB]          Image Coordinate System         : ',
+            '[MISB]          GPS Latitude                    : 41 deg 8\' 36.99" N',
+            '[MISB]          GPS Longitude                   : 104 deg 48\' 20.60" W'),
+        insertLines('[MISB]          Target Width                    : 0',
+            '[MISB]          Frame Center Latitude           : 41 deg 8\' 17.91" N',
+            '[MISB]          Frame Center Longitude          : 104 deg 47\' 7.82" W'),
+        insertLines('[MISB]          Offset Corner Latitude 2        : -0.00474028748435926',
+            '[Composite]     GPS Position                    : 41 deg 8\' 37.84" N, 104 deg 48\' 20.15" W')) } }
+
 -- An over-long varint as the size of a FLIF chunk: FLIF.pm's GetVarInt
 -- returns undef, which Perl's `use warnings` reports wherever it is used
 -- (RandomAccess Read, the comparisons); the port numifies the undef as Perl

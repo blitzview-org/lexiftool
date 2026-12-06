@@ -806,6 +806,7 @@ FujiFilm.Main = {
             [0x900] = 'Bleach Bypass', -- #forum10890
             [0xa00] = 'Nostalgic Neg', -- #forum12085
             [0xb00] = 'Reala ACE', -- #forum15190
+            [0xc00] = 'Forte Chrome', -- #github532
         },
     },
     [0x1402] = { -- #2

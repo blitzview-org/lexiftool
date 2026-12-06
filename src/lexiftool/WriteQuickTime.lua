@@ -1592,7 +1592,7 @@ function WriteQuickTime.WriteQuickTime(et, dirInfo, tagTablePtr)
                 newData = Writer.WriteDirectory(et, subdirInfo, subTable, subdir.WriteProc)
                 if et.DemoteErrors then
                     -- just copy existing subdirectory if a non-quicktime error occurred
-                    if et.DemoteErrors > 1 then et.CHANGED = oldChanged end
+                    if et.DemoteErrors > 1 then et.CHANGED = oldChanged; newData = nil end
                     et.DemoteErrors = nil
                 end
                 if newData ~= nil and length(newData) == 0 and (tagInfo.Permanent or

@@ -70,7 +70,7 @@ do
     et:Options('Geolocation', 1)
     local info = et:ImageInfo(T_DIR .. '/images/GPS.jpg', 'GeolocationCity')
     is('Prudhoe', info.GeolocationCity, 'geoDir file: GeolocationCity')
-    is(geoDir .. '/Geolocation.dat v1.03: 116054 cities with population > 2000',
+    is(geoDir .. '/Geolocation.dat v1.03: 119190 cities with population > 2000',
         Geolocation.dbInfo, 'geoDir file: dbInfo names the external path')
 
     rmGeoDir()
@@ -87,7 +87,7 @@ do
     et:Options('Geolocation', 1)
     local info = et:ImageInfo(T_DIR .. '/images/GPS.jpg', 'GeolocationCity')
     is('Prudhoe', info.GeolocationCity, 'geoDir without Geolocation.dat: falls back, GeolocationCity')
-    is('<bundled> v1.03: 116054 cities with population > 2000', Geolocation.dbInfo,
+    is('<bundled> v1.03: 119190 cities with population > 2000', Geolocation.dbInfo,
         'geoDir without Geolocation.dat: dbInfo names the bundled default')
 
     rmGeoDir()

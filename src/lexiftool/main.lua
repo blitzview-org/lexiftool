@@ -73,7 +73,7 @@
 -- (the script's own file scope, see the Port notes)
 local _ENV = setmetatable({}, { __index = _G }) -- luacheck: ignore 211/_ENV
 
-local version = '13.64'
+local version = '13.65'
 
 -- ($^W = 1 -- enable global warnings: Lua has no counterpart)
 
@@ -223,6 +223,7 @@ listSep = nil       -- list item separator (', ' by default)
 mt = nil            -- main ExifTool object
 multiFile = nil     -- non-zero if we are scanning multiple files
 noBinary = nil      -- flag set to ignore binary tags
+noCopy = nil        -- avoid copying file with -o if nothing changed
 outFormat = nil     -- -1=Canon format, 0=same-line, 1=tag names, 2=values only
 outOpt = nil        -- output file or directory name
 overwriteOrig = nil -- flag to overwrite original file (1=overwrite, 2=in place)
@@ -321,7 +322,7 @@ optArgs = {
     ['-if'] = 1, ['-if#'] = 1,
     ['-lang'] = 0, -- (optional arg; cannot begin with "-")
     ['-listitem'] = 1,
-    ['-o'] = 1, ['-out'] = 1,
+    ['-o'] = 1, ['-out'] = 1, ['-o-'] = 1, ['-out-'] = 1,
     ['-p'] = 1, ['-printformat'] = 1, ['-p-'] = 1, ['-printformat-'] = 1,
     ['-P'] = 0,
     ['-password'] = 1,
@@ -701,6 +702,7 @@ listDir = nil
 listItem = nil
 multiFile = nil
 noBinary = nil
+noCopy = nil
 outOpt = nil
 plot = nil
 preserveTime = nil
@@ -1515,14 +1517,18 @@ while true do
     if isMatch(_, [[(?i)^(n|-printconv)$]]) then mt:Options('PrintConv', 0) goto nextArg end
     if isMatch(_, [[(?i)^(-n|printconv)$]]) then mt:Options('PrintConv', 1) goto nextArg end
     if a == 'nop' then helped = 1 goto nextArg end -- (undocumented) no operation, added in 11.25
-    if isMatch(_, [[(?i)^o(ut)?$]]) then
-        outOpt = shift(ARGV)
-        if outOpt == nil then Error("Expected output file or directory name for -o option\n") badCmd = 1 goto nextArg end
-        outOpt = CleanFilename(outOpt)
-        -- verbose messages go to STDERR of output is to console
-        -- (upstream tests $vout here, a file handle, which never matches)
-        if isMatch(perlStr(vout), [[^-(\.\w+)?$]]) then vout = io.stderr end
-        goto nextArg
+    do
+        local isO, _ut, oDash = isMatch(_, [[(?i)^o(ut)?(-?)$]])
+        if isO then
+            noCopy = truthy(oDash) and 1 or 0
+            outOpt = shift(ARGV)
+            if outOpt == nil then Error("Expected output file or directory name for -o option\n") badCmd = 1 goto nextArg end
+            outOpt = CleanFilename(outOpt)
+            -- verbose messages go to STDERR of output is to console
+            -- (upstream tests $vout here, a file handle, which never matches)
+            if isMatch(perlStr(vout), [[^-(\.\w+)?$]]) then vout = io.stderr end
+            goto nextArg
+        end
     end
     if a == 'overwrite_original' then overwriteOrig = 1 goto nextArg end
     if a == 'overwrite_original_in_place' then overwriteOrig = 2 goto nextArg end
@@ -4221,6 +4227,9 @@ function SetImageInfo(et, file, orig)
             -- just erase the temporary file since no changes were made
             et:Unlink(tmpFile)
             countSameWr = countSameWr + 1
+        elseif truthy(noCopy) then
+            et:Unlink(tmpFile)
+            countSameWr = countSameWr + 1
         else
             if truthy(doPreserve) then et:SetFileTime(outfile, aTime, mTime, cTime) end
             if truthy(overwriteOrig) then
@@ -5431,20 +5440,9 @@ function FilterArgfileLine(arg)
         if not isMatch(arg, [=[^#\[CSTR\]]=]) then return nil end
         arg = subst(arg, [=[^#\[CSTR\]]=], '')
         arg = subst(arg, [[(?s)[\x0d\x0a]+$]], '')   -- remove trailing newline
-        -- escape double quotes, dollar signs and ampersands if they aren't already
-        -- escaped by an odd number of backslashes, and escape a single backslash
-        -- if it occurs at the end of the string
-        -- (`s{\\(.)|(["\$\@]|\\$)}{'\\'.($2 || $1)}sge`, with both
-        --  alternatives in the one capture: an escaped character stays as it
-        --  is, anything else gets its backslash)
-        arg = subst(arg, [[(?s)(\\.|["\$\@]|\\$)]], function(c)
-            if #c == 2 then return c end
-            return '\\' .. c
-        end, 'g')
-        -- un-escape characters in C string
-        local esc = { a = "\a", b = "\b", f = "\f", n = "\n",
-                      r = "\r", t = "\t", ['"'] = '"', ['\\'] = '\\' }
-        arg = subst(arg, [[(?s)\\(.)]], function(c) return esc[c] or ('\\' .. c) end, 'g')
+        -- un-escape common C escape sequences
+        local esc = { a = "\a", b = "\b", f = "\f", n = "\n", r = "\r", t = "\t" }
+        arg = subst(arg, [[(?s)\\(.)]], function(c) return esc[c] or c end, 'g')
     else
         arg = subst(arg, [[^\s+]], '')              -- remove leading white space
         arg = subst(arg, [[(?s)[\x0d\x0a]+$]], '')   -- remove trailing newline

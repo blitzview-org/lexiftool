@@ -1242,9 +1242,9 @@ function Process_text(et, dataPt, tagTbl, handled)
             -- 0020: 64 ff e8 ff 58 ff e8 ff c1 07 43 ff 41 ff d2 ff [d...X.....C.A...]
             -- 0030: 58 ff ea ff dc 07 50 ff 30 ff e0 ff 72 ff d8 ff [X.....P.0...r...]
             -- 0040: f5 07 51 ff 16 ff dc ff 6a ff ca ff 33 08 45 ff [..Q.....j...3.E.]
-            local ok, c1, c2, _, c4, c5, c6 = isMatch(dataPt, [[(?s)^\0{4}(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})\0\0.{2}]])
+            local ok, c1, c2, c3, c4, c5, c6 = isMatch(dataPt, [[(?s)^\0{4}(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})\0\0.{2}]])
             if ok then
-                tags.DateTimeStamp = c1 .. ':' .. c2 .. ':' .. c2 .. ' ' .. c4 .. ':' .. c5 .. ':' .. c6
+                tags.DateTimeStamp = c1 .. ':' .. c2 .. ':' .. c3 .. ' ' .. c4 .. ':' .. c5 .. ':' .. c6
                 local num = unpack('x20v', dataPt) -- number of accelerometer readings
                 if truthy(num) and num * 12 + 22 < length(dataPt) then
                     num = num * 6

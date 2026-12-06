@@ -1422,7 +1422,7 @@ function WriteMIEGroup(et, dirInfo, tagTablePtr)
                             -- add default units
                             local ustr = '(' .. newInfo.Units[1] .. ')'
                             newTag = newTag .. ustr
-                            newVal = newVal .. ustr
+                            newVal = perl.str(newVal) .. ustr
                         end
                         valPt = val2
                     end

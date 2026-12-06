@@ -154,7 +154,7 @@ local function convRef(conv)
     return 'HASH'
 end
 
-BuildTagLookup.VERSION = '3.70'
+BuildTagLookup.VERSION = '3.71'
 
 -- (upstream predeclares `sub NumbersFirst($$); sub SortedTagTablekeys($);`;
 --  the package subs below are bound to these file-scope locals right after
@@ -266,6 +266,7 @@ local formatOK = {
     rational32s = 1,
     pstring     = 1,
     var_string  = 1,
+    var_pstring = 1,
     var_int16u  = 1,
     var_pstr32  = 1,
     var_ustr32  = 1,
@@ -277,6 +278,7 @@ local formatOK = {
     Unicode     = 1, -- (Microsoft Xtra)
     GUID        = 1, -- (Microsoft Xtra)
     vt_filetime = 1, -- (Microsoft Xtra)
+    IMAPB       = 1, -- (MISB)
 }
 -- (upstream spreads %Image::ExifTool::Exif::formatNumber into %formatOK as
 --  its first entries, so the explicit entries above win)
@@ -1110,6 +1112,9 @@ function BuildTagLookup.new(that) -- luacheck: ignore 212
                 end
                 if tagInfo.Hook and perlTruthy(tagInfo.Unknown) then
                     warn('Warning: Unknown tag with Hook - ' .. short .. ' ' .. name .. "\n")
+                end
+                if tagInfo.Min ~= nil and tagInfo.Max ~= nil and tagInfo.Min >= tagInfo.Max then
+                    warn('Warning: Min must be less than Max - ' .. short .. ' ' .. name .. "\n") -- (MISB tags)
                 end
                 -- accumulate information for consistency check of BinaryData tables
                 if processBinaryData and perlTruthy(table_.WRITABLE) then

@@ -726,6 +726,14 @@ Exif.Main = {
             DataTag = 'OtherImage',
         },
         {
+            Condition = function(self) return compressionIs(self, '52546') and perlStr(self.SubfileType) == '0' end,
+            Name = 'EmbeddedJXLStart',
+            IsOffset = 1,
+            IsImageData = 1,
+            OffsetPair = 0x117,  -- point to associated byte counts
+            DataTag = 'EmbeddedJXL',
+        },
+        {
             Condition = function(self) return compressionIs(self, '52546') end, -- DNG 1.7 Jpeg XL
             Name = 'PreviewJXLStart',
             IsOffset = 1,
@@ -838,6 +846,12 @@ Exif.Main = {
             Name = 'OtherImageLength',
             OffsetPair = 0x111,   -- point to associated offset
             DataTag = 'OtherImage',
+        },
+        {
+            Condition = function(self) return compressionIs(self, '52546') and perlStr(self.SubfileType) == '0' end,
+            Name = 'EmbeddedJXLLength',
+            OffsetPair = 0x111,   -- point to associated offset
+            DataTag = 'EmbeddedJXL',
         },
         {
             Condition = function(self) return compressionIs(self, '52546') end, -- DNG 1.7 Jpeg XL
@@ -5062,6 +5076,24 @@ Exif.Composite = {
             end
             self.grps = self:GetGroup(valKeys[0])
             return ExtractImage(self, val[0], val[1], 'OtherImage')
+        end,
+    },
+    EmbeddedJXL = {
+        TagID = 'Exif-EmbeddedJXL',
+        Groups = { [0] = 'EXIF', [1] = 'SubIFD', [2] = 'Preview' },
+        Require = {
+            [0] = 'EmbeddedJXLStart',
+            [1] = 'EmbeddedJXLLength',
+        },
+        -- retrieve all other JXL images
+        RawConv = function(self, val, tag, valKeys)
+            self.grps = self:GetGroup(valKeys[0])
+            local image = self:ExtractBinary(val[0], val[1], 'PreviewJXL')
+            if not isMatch(image, [[(?s)^(Binary data|\xff\x0a|\0\0\0\x0cJXL \x0d\x0a......ftypjxl )]]) then
+                self:Warn(perlStr(tag) .. ' is not a valid JXL image', 1)
+                return nil
+            end
+            return { ref = 'SCALAR', value = image }
         end,
     },
     PreviewJXL = {

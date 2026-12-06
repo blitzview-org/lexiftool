@@ -9,13 +9,10 @@ description = {
   homepage = "https://github.com/blitzview-org/lexiftool",
   license = "Artistic-1.0-Perl OR GPL-1.0-or-later",
   detailed = [[
-      lexiftool is a structural Lua port of ExifTool by Phil Harvey (the
-      Image::ExifTool Perl library and the exiftool command-line
-      application). It reads and writes metadata in the same file formats,
-      with the same tag names, the same options and the same output. The
-      rock installs the library (require "lexiftool") and the command-line
-      tool lexiftool. The ExifTool version currently tracked is printed by
-      `lexiftool -ver`.
+      lexiftool is a Lua port of Phil Harvey's ExifTool. It reads and
+      writes metadata in the same file formats, with the same tag names,
+      the same options and the same output. The rock installs the library
+      "lexiftool" and the command-line tool lexiftool.
   ]],
 }
 -- The version is the ExifTool release the port tracks (X.Y) plus a port
@@ -287,6 +284,7 @@ build = {
     ["lexiftool.Unknown"]                = "src/lexiftool/Unknown.lua",
     ["lexiftool.VCard"]                  = "src/lexiftool/VCard.lua",
     ["lexiftool.Validate"]               = "src/lexiftool/Validate.lua",
+    ["lexiftool.Vivo"]                   = "src/lexiftool/Vivo.lua",
     ["lexiftool.Vorbis"]                 = "src/lexiftool/Vorbis.lua",
     ["lexiftool.WPG"]                    = "src/lexiftool/WPG.lua",
     ["lexiftool.WTV"]                    = "src/lexiftool/WTV.lua",

@@ -394,13 +394,8 @@ Photoshop.Main = {
     [0x0440] = { Unknown = 1, Name = 'PathSelectionState' }, -- #7
     -- 0x07d0-0x0bb6 Path information
     [0x0bb7] = {
-        Name = 'ClippingPathName',
-        -- convert from a Pascal string (ignoring 6 bytes of unknown data after string)
-        ValueConv = function(self, val)
-            local len = ord(val)
-            if len < #val then val = substr(val, 0, len + 1) end
-            return Photoshop.ConvertPascalString(self, val)
-        end,
+        Name = 'ClippingPathInfo',
+        SubDirectory = { TagTable = 'lexiftool.Photoshop.ClippingPathInfo' },
     },
     [0x0bb8] = { Unknown = 1, Name = 'OriginPathInfo' }, -- #7
     -- 0x0fa0-0x1387 - plug-in resources (ref 7)
@@ -408,6 +403,41 @@ Photoshop.Main = {
     [0x1b59] = { Unknown = 1, Name = 'ImageReadyDataSets' }, -- #7
     [0x1f40] = { Unknown = 1, Name = 'LightroomWorkflow' }, -- #7
     [0x2710] = { Unknown = 1, Name = 'PrintFlagsInfo' },
+}
+
+-- Photoshop clipping path information (resource 0x0bb7) (ref 7)
+Photoshop.ClippingPathInfo = {
+    PROCESS_PROC = ExifTool.ProcessBinaryData,
+    GROUPS = { [2] = 'Image' },
+    FORMAT = 'int8u',
+    NOTES = [[
+        Information from the clipping path designation.  The flatness and fill
+        rule may be missing from resources written by some software.  Note that
+        the fill rule is ignored by Photoshop itself, but may be used by other
+        software (eg. for prepress).
+    ]],
+    [0] = {
+        Name = 'ClippingPathName',
+        Format = 'var_pstring',
+        ValueConv = function(self, val)
+            local charset = self:Options('CharsetPhotoshop') or 'Latin'
+            return self:Decode(val, charset)
+        end,
+    },
+    [1] = {
+        Name = 'ClippingPathFlatness',
+        Format = 'fixed32s',
+        Notes = 'flatness tolerance in device pixels',
+    },
+    [5] = {
+        Name = 'ClippingPathFillRule',
+        Format = 'int16u',
+        PrintConv = {
+            [0] = 'Same as Path',
+            [1] = 'Even-odd',
+            [2] = 'Nonzero Winding',
+        },
+    },
 }
 
 -- Photoshop channel options (ref forum16762)

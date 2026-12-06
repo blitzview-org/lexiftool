@@ -172,7 +172,7 @@ local D = perl.D
 local XMP = {}
 
 -- ExifTool XMP version (mirror of $Image::ExifTool::XMP::VERSION)
-XMP.VERSION = '3.81'
+XMP.VERSION = '3.82'
 
 -- (upstream's predeclarations `sub ProcessXMP($$;$);` ... `sub
 --  WriteGSpherical($$$);`: the subs of WriteXMP.pl among them are AUTOLOADed
@@ -3673,7 +3673,7 @@ end
 -- Inputs: 0) string (converted to number, 'inf' or 'undef' on return if rational)
 -- Returns: true if value was converted
 function XMP.ConvertRational(val)
-    local c1, c2 = matches(val, [[^(-?\d+)/(-?\d+)$]])
+    local c1, c2 = matches(val, [[^\+?(-?\d+)/(-?\d+)$]])
     if not c1 then return nil end
     if perl.num(c2, '!=') ~= 0 then
         return c1 / c2 -- calculate quotient

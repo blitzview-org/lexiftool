@@ -877,6 +877,16 @@ QuickTime.Main = {
                 return { ref = 'SCALAR', value = val }
             end,
         },
+        { -- #PH (Android dual-file live photo)
+            Name = 'UUID-Vivo',
+            WriteLast = 1, -- MUST come last for phone to recognize it as a live photo pair
+            Condition = uuidCondition('vivoMediaExtInfo'),
+            SubDirectory = {
+                TagTable = 'lexiftool.Vivo.Main',
+                DirName = 'VivoInfo',
+                Start = 20,
+            },
+        },
         { -- #https://c2pa.org/specifications/
             Name = 'JUMBF',
             Condition = valueCondition(function(_self, val) return isMatch(val, [[(?s)^\xd8\xfe\xc3\xd6\x1b\x0e\x48\x3c\x92\x97\x58\x28\x87\x7e\xc4\x81.{4}manifest\0]]) end),
@@ -2407,6 +2417,7 @@ QuickTime.UserData = {
     ['\xa9dji'] = { Name = 'UserData_dji', Format = 'undef', Binary = 1, Unknown = 1, Hidden = 1 },
     ['\xa9res'] = { Name = 'UserData_res', Format = 'undef', Binary = 1, Unknown = 1, Hidden = 1 },
     ['\xa9uid'] = { Name = 'UserData_uid', Format = 'undef', Binary = 1, Unknown = 1, Hidden = 1 },
+    ['\xa9mdt'] = { Name = 'UserData_mdt', Format = 'undef', Binary = 1, Unknown = 1, Hidden = 1 },
     ['\xa9mdl'] = {
         Name = 'Model',
         Notes = 'non-standard-format DJI tag',

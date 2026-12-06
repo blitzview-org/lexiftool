@@ -23,6 +23,7 @@
 --                               JSON format
 --               2025/09/22 - PH Added ability to read Columbus CSV  log files
 --               2026/01/24 - PH Added GeoUserTag feature
+--               2026/11/17 - PH Added ability to geotag from 70Mai .txt files
 --
 -- References:   1) http://www.topografix.com/GPX/1/1/
 --               2) http://www.gpsinformation.org/dale/nmea.htm#GSA
@@ -31,8 +32,8 @@
 --
 -- Port notes:   the whole module is ported: SplitCSV, LoadTrackLog (XML/GPX/
 --               KML/Garmin, NMEA RMC/GGA/GLL/GSA/ZDA/PMGNTRK/PTNTHPR, IGC,
---               Winplus, Bramor, CSV, Google JSON, and the "read GPS from an
---               image/video file" fallback), GetTime, ApplySyncCorr,
+--               Winplus, Bramor, 70Mai, CSV, Google JSON, and the "read GPS
+--               from an image/video file" fallback), GetTime, ApplySyncCorr,
 --               ScanOutwards, FindFix, SetGeoValues, ConvertGeosync,
 --               PrintFixTime, PrintFix and InitUserTags.
 --
@@ -109,7 +110,7 @@ local function or0(v)
     return 0
 end
 
-Geotag.VERSION = '1.89'
+Geotag.VERSION = '1.90'
 
 local function JITTER() return 2 end     -- maximum time jitter
 
@@ -489,6 +490,11 @@ function Geotag.LoadTrackLog(et, val)
             elseif matches(line, [["(durationMinutesOffsetFromStartTime|startTime)"\s*:]]) then
                 format = 'JSON' -- new Google Takeout JSON format (fixes seem to be in order)
                 raf:Seek(0, 0)  -- rewind to start of file
+                goto continueLine
+            elseif isMatch(line, [[^\$V02\w*$]]) then
+                format = '70Mai'    -- 70Mai .txt file starts with "$V02"
+                has.track = 1
+                goto continueLine
             elseif matches(line, [[\0]]) then
                 break -- (could be an image file)
             else
@@ -675,6 +681,16 @@ function Geotag.LoadTrackLog(et, val)
             has.alt, has.track, has.orient = 1, 1, 1
             doneFix = 1     -- save this fix
             goto continueLine
+--
+-- 70Mai dashcam text file
+--
+        elseif format == '70Mai' then
+            local m = { matches(line, [[(?i)^(\d{10}(?:\.\d*)?),A,(-?\d+\.\d+),(-?\d+\.\d+),(\d+),(\d+)]]) }
+            if #m == 0 then goto continueLine end
+            time = m[1]
+            fix.lat, fix.lon, fix.track, fix.speed = m[2], m[3], m[4] / 100, m[5] * .036 -- (convert speed from cm/s to km/h)
+            doneFix = 1
+            goto continueLine
         elseif format == 'CSV' then
             line = subst(line, [[[\x0d\x0a]+$]], '')    -- chomp
             local vals = Geotag.SplitCSV(line, csvDelim)
@@ -794,6 +810,9 @@ function Geotag.LoadTrackLog(et, val)
             end
             goto continueLine
         end
+--------------------------------------------------------------------------------
+-- NMEA-like formats below this line (fix is split between lines)
+--
         do
         local fixHash, secs, date, nm = { }, nil, nil, nil
         if format == 'NMEA' then
@@ -922,7 +941,6 @@ function Geotag.LoadTrackLog(et, val)
             local h = { matches(line, [==[^\$PTNTHPR,(-?[\d.]+),[MNO],(-?[\d.]+),[MNO],(-?[\d.]+),[MNO]]==]) }
             if #h == 0 then goto continueLine end
             fixHash.dir, fixHash.pitch, fixHash.roll = h[1], h[2], h[3]
-
         else
             goto continueLine   -- this shouldn't happen
         end

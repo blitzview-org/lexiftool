@@ -232,6 +232,7 @@ data follow.
 | File | Origin | Covers | Test |
 |---|---|---|---|
 | `lex_Geotag_DOP.gpx` | by hand: GPX 1.1, three points with `pdop`/`hdop`/`vdop` | GPSDOP/GPSMeasureMode in `Geotag.SetGeoValues`, `GeoHPosErr` | golden |
+| `lex_Geotag_70Mai.txt` | by hand: 70Mai dashcam text track log, `$V02` header and four fixes (epoch time, status, lat, lon, track*100, speed in cm/s): one with status `V`, one with a lower-case `a` and decimal seconds | the 70Mai format of `Geotag.LoadTrackLog` | golden (`w-geotag-70mai`) |
 | `lex_Geolocation_GeoDir/` (`GeoLang/ru.pm`, `GeoLang/ru.lua`) | extract of Geolocation500 `GeoLang/ru.pm`; `ru.lua` generated from it | `-api GeoDir` with `-lang ru`; lexiftool prefers the `.lua` | golden, `test_cli_port` |
 | `lex_Geolocation_GeoDirPm/` (`GeoLang/ru.pm`) | the same `ru.pm` alone | both tools read the `.pm` (lexiftool as data) | golden, `test_cli_port` |
 | `lex_Geolocation_GeoDirLua/` (`GeoLang/ru.lua`, `GeoLang/ru.pm`) | the full `ru.lua` beside a `ru.pm` with only the `'Spain'` entry | lexiftool takes the `.lua` (deliberate difference, no golden comparison) | `test_cli_port` |
@@ -300,6 +301,8 @@ Branches of `WriteQuickTime.WriteQuickTime` no vendored image reaches.
 | `lex_WriteQuickTime_VRD.cr3` | `CanonRaw.cr3` + `"-CanonVRD<=CanonVRD.vrd"` (vendored exiftool) | `UUID-Canon2` box after the media data | golden |
 | `lex_WriteQuickTime_MotionPhoto.heic` | `QuickTime.heic` + 24-byte `mpvd` box, `iloc` adjusted | MotionPhotoVideo (WriteLast) | golden |
 | `lex_WriteQuickTime_Rotation.heic` | `QuickTime.heic` + three `irot` boxes associated in `ipma` | HEIC item rotation, `-QuickTime:Rotation#=` | golden |
+| `lex_WriteQuickTime_BadExifItem.heic` | `QuickTime.heic` + `-Artist=Phil` by exiftool, IFD0 offset of the Exif item set to 0x7fff | error demoted to an "[error]" warning (`DemoteErrors`), Exif item copied | golden (`w-qt-demote`) |
+| `lex_WriteQuickTime_BadCMT1.cr3` | `CanonRaw.cr3`, IFD0 offset in `CMT1` set to 0x7fff | the same for a subdirectory atom: the old directory is kept | golden (`w-qt-demote`) |
 
 The movies are ffmpeg output (`ffmpeg -f lavfi -i color=c=red:s=16x16:r=25
 -c:v mjpeg -fflags +bitexact -flags +bitexact -map_metadata -1`, one frame
@@ -445,6 +448,7 @@ is a hand-built 1x1 8-bit TIFF whose strip byte ends the data at offset 111.
 | `lex_PDF_XrefJunk.pdf` | `PDF.pdf` with an `X` right after the second xref entry's `n` | "Invalid xref table" in `PDF.ReadPDF` | golden |
 | `lex_Pentax_ImageToneGRIV.jpg` | `Pentax.jpg` with ImageTone written as 33024 by exiftool (`-n -Pentax:ImageTone=33024`) | ImageTone 33024 of the GR IV Monochrome (known deviation, doc/differences.md) | golden (`pentax-imagetone`) |
 | `lex_QuickTime_SigmaPreview.mov` | `QuickTime.mov` + `udta` with a Sigma `SIGM` atom holding `Canon.jpg` | `PreviewImage` conversion, re-entrant `ExtractInfo` (`-ee`) | golden |
+| `lex_Vivo_LivePhoto.mp4` | the first 1005 bytes of `lex_WriteQuickTime_InstBox.mp4` (the one-frame movie without its `inst` box) + a `uuid` box: `vivoMediaExtInfo`, 4 bytes skipped by `Start => 20` (here the big-endian JSON length), JSON with the seven `Vivo.Main` keys | `UUID-Vivo` in `QuickTime.Main`, `Vivo.Main` over `JSON.ProcessJSON`; the box stays last when writing (WriteLast) | golden (`qt-vivo*`, `w-qt-vivo-*`) |
 
 `lex_M2TS_Cut.ts` depends on the ffmpeg and x264 versions that made it; the
 file is the reference.

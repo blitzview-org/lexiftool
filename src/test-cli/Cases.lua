@@ -640,6 +640,10 @@ Cases.READ = {
     -- beside it a preview both extract
     { label = 'qt-skip-preview', args = '-b -PreviewImage @@',
       images = { 'lex_QuickTime_SkipPreview.mov', 'lex_QuickTime_SigmaPreview.mov' } },
+    -- the Vivo live-photo 'uuid' box (vivoMediaExtInfo + JSON)
+    { label = 'qt-vivo',        args = '-a -u -G1 @@',           images = { 'lex_Vivo_LivePhoto.mp4' } },
+    { label = 'qt-vivo-v3',     args = '-v3 @@',                 images = { 'lex_Vivo_LivePhoto.mp4' } },
+    { label = 'qt-vivo-j',      args = '-j -G1 @@',              images = { 'lex_Vivo_LivePhoto.mp4' } },
     -- Pentax ImageTone 33024 (GR IV Monochrome): exiftool prints the last of
     -- four entries with that key (a known deviation, Known.lua)
     { label = 'pentax-imagetone', args = '-G1 -ImageTone -ImageTone# @@',
@@ -1184,6 +1188,13 @@ Cases.WRITE = {
     { label = 'w-geotag-hposerr-die', args = [[-v -geotag %REPO%/src/test/images/lex_Geotag_DOP.gpx -api 'GeoHPosErr=$GPSDOP/0' ]] ..
                                          [['-Geotime=2003:05:24 17:09:21Z' @@]],
       images = { 'ExifTool.jpg' } },
+    -- 70Mai dashcam .txt track log ("$V02" header; epoch time, status,
+    -- lat, lon, track*100, speed in cm/s): a 'V' fix skipped, a lower-case
+    -- status and decimal seconds accepted; -v4 lists the fixes, and the
+    -- interpolated values show in full in the MIE trailer's verbose lines
+    { label = 'w-geotag-70mai', args = [[-v4 -geotag %REPO%/src/test/images/lex_Geotag_70Mai.txt ]] ..
+                                       [['-Geotime=2026:11:17 08:00:03.2Z' @@]],
+      images = { 'ExifTool.jpg' } },
     -- QuickTime alternate-language tags: Keys entries (created, kept alive
     -- by an alternate while the default is deleted), ItemList 'data' atoms
     -- with language/country codes, UserData international text, and the
@@ -1239,6 +1250,11 @@ Cases.WRITE = {
       images = { 'lex_WriteQuickTime_Trailers.mov' } },
     { label = 'w-qt-trail-mie', args = '-v -MIE:all= @@',
       images = { 'lex_WriteQuickTime_Trailers.mov' } },
+    -- an error in a non-QuickTime directory (a bad IFD0 offset in an HEIC
+    -- Exif item, in the CMT1 box of a CR3) is demoted to a warning beginning
+    -- with "[error]", and the directory is copied as it was
+    { label = 'w-qt-demote',    args = '-v -Artist=x -Copyright=y @@',
+      images = { 'lex_WriteQuickTime_BadExifItem.heic', 'lex_WriteQuickTime_BadCMT1.cr3' } },
     -- HEIC item properties: only those of the primary item are written, and
     -- none is deleted
     { label = 'w-qt-iprp',      args = '-v3 -QuickTime:Rotation#=3 @@',
@@ -1250,6 +1266,12 @@ Cases.WRITE = {
       images = { 'lex_WriteQuickTime_MotionPhoto.heic' } },
     { label = 'w-qt-last-del',  args = '-v3 -MotionPhotoVideo= @@',
       images = { 'lex_WriteQuickTime_MotionPhoto.heic' } },
+    -- the Vivo 'uuid' box stays at the end of the file (WriteLast), also
+    -- behind a newly created XMP 'uuid' box
+    { label = 'w-qt-vivo-xmp',  args = '-v3 -XMP:Title=x @@',
+      images = { 'lex_Vivo_LivePhoto.mp4' } },
+    { label = 'w-qt-vivo-qt',   args = '-v3 -QuickTime:Title=x @@',
+      images = { 'lex_Vivo_LivePhoto.mp4' } },
     { label = 'w-qt-vrd',       args = '-v3 "-CanonVRD<=%AUX%/CanonVRD.vrd" @@',
       images = { 'CanonRaw.cr3', 'lex_WriteQuickTime_VRD.cr3' } },
     { label = 'w-qt-vrd-del',   args = '-v3 -CanonVRD:all= @@',
@@ -1436,6 +1458,12 @@ Cases.DIR = {
     -- Output into directories that do not exist yet (CreateDirectory, one
     -- level after the other), by -o and by the FileName/Directory tags.
     { label = 'd-o-newdirs',    args = '-o %OUT%/a/b/c/ -Artist=LexiTest %IN%/ExifTool.jpg %IN%/Canon.jpg' },
+    -- -o- creates the output file only if something changed (Canon.jpg has
+    -- no Comment: "unchanged", no file; ExifTool.jpg loses its Comment:
+    -- created); plain -o copies the unchanged file. -out- for one file.
+    { label = 'd-o-nocopy',     args = '-o- %OUT%/ -Comment= %IN%/Canon.jpg %IN%/ExifTool.jpg' },
+    { label = 'd-o-copy',       args = '-o %OUT%/ -Comment= %IN%/Canon.jpg %IN%/ExifTool.jpg' },
+    { label = 'd-out-nocopy',   args = '-out- %OUT%/x.jpg -Comment= %IN%/Canon.jpg' },
     { label = 'd-filename-newdirs', args = '"-FileName=%OUT%/n1/n2/%%f_new.%%e" -P %IN%/ExifTool.jpg' },
     { label = 'd-directory-newdirs', args = '-Directory=%OUT%/d1/d2 %IN%/Canon.jpg' },
     { label = 'd-recurse',      args = '-r -S -FileName -FileSize %IN%' },
@@ -1715,6 +1743,15 @@ Cases.STAY = {
     { label = 's-eof', args = '-stay_open True -@ -', feed = {
         '-S\n-FileName\n%IN%/ExifTool.jpg\n-execute1\n', { ready = 1 },
         '-S\n-Make\n%IN%/Canon.jpg\n-execute2\n', { ready = 2 },
+    } },
+    -- (e'') not a session: an ARGFILE on stdin with #[CSTR] lines -- only
+    --     the C escapes \a \b \f \n \r \t are special, any other
+    --     backslash just keeps the next character; ", $ and @ stay as they
+    --     are (-echo prints the argument as it arrives)
+    { label = 's-cstr', args = '-@ -', feed = {
+        '-echo\n#[CSTR]a"b $c @d \\e \\\\f \\"g\\" \\$h \\@i\\tj\\nk\\q end\\\n' ..
+        '-echo\n#[CSTR]trailing backslash\\\n' ..
+        '-echo\n# a plain comment line\nplain\n',
     } },
     -- (f) not a session: an image on stdin (`-` as the file name). A ZIP
     --     read from a pipe takes the IO::String branch of ProcessZIP (the

@@ -346,7 +346,7 @@ function ExifTool.valueCondition(fn) ExifTool.valueConditions[fn] = true; return
 function ExifTool.startBase(fn)      ExifTool.startBases[fn]      = true; return fn end
 function ExifTool.valuePtrStart(fn)  ExifTool.valuePtrStarts[fn]  = true; return fn end
 
-local VERSION = '13.64'
+local VERSION = '13.65'
 local RELEASE = ''
 
 -- Package-level version constants (mirror of $Image::ExifTool::VERSION /
@@ -2250,10 +2250,10 @@ ExifTool.Extra = {
             this write-only tag is used to define the GPS track log data or track log
             file name.  Currently supported track log formats are GPX, NMEA RMC/GGA/GLL,
             KML, IGC, Garmin XML and TCX, Magellan PMGNTRK, Honeywell PTNTHPR, Winplus
-            Beacon text, Bramor gEO, Google Takeout JSON, and CSV log files.  May be set
-            to the special value of "DATETIMEONLY" (all caps) to set GPS date/time tags
-            if no input track points are available.  See L<geotag.html|../geotag.html>
-            for details
+            Beacon text, Bramor gEO, 70Mai text, Google Takeout JSON, and CSV log files.
+            May be set to the special value of "DATETIMEONLY" (all caps) to set GPS
+            date/time tags if no input track points are available.  See
+            L<geotag.html|../geotag.html> for details
         ]],
         DelCheck = function(self, _tagInfo, wantGroup)
             local Geotag = require('lexiftool.Geotag')
@@ -6879,7 +6879,7 @@ end
 function ExifTool:Error(msg, ignorable)
     msg = perl.str(msg)
     if self.DemoteErrors then
-        if perlTruthy(self:Warn(msg)) then self.DemoteErrors = self.DemoteErrors + 1 end
+        if perlTruthy(self:Warn('[error] ' .. msg)) then self.DemoteErrors = self.DemoteErrors + 1 end
         return 1
     elseif ignorable and perlTruthy(ignorable) then
         if perlTruthy(self.OPTIONS.IgnoreMinorErrors) then
@@ -7704,8 +7704,8 @@ end
 --         5) optional pointer to returned rational
 --         6) (port: Lua has no wantarray -- true asks for upstream's list
 --            context, see the return below)
--- Returns: converted value, or undefined if data isn't there
---          or list of values in list context
+-- Returns: converted value, or undefined if data isn't there, or empty string
+--          if there were zero values, or list of values in list context
 --          (port: the list is returned as an array; upstream's `return undef`
 --           and `return ''` give the one-element lists (undef) and (''), so
 --           those are {} and { '' }. The returned rational, `$$ratPt`, is
@@ -9372,7 +9372,7 @@ function ExifTool:ProcessJPEG(dirInfo, optionalTagTable)
                 local buff
                 n, buff = raf:ReadLine('\255')
                 if n == 0 then
-                    if not (optionalTagTable or dirInfo.XiaomiMess) then goto lastMarker end
+                    if not (marker ~= nil and (optionalTagTable or dirInfo.XiaomiMess)) then goto lastMarker end
                     nextMarker = -1
                     success = 1
                     break

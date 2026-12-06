@@ -1,6 +1,6 @@
 # Differences from exiftool
 
-lexiftool runs the same command lines as `exiftool` 13.64 and gives the same
+lexiftool runs the same command lines as `exiftool` 13.65 and gives the same
 output (checked byte for byte against the Perl original, over its test
 images and a corpus of camera sample images). Where it cannot, because the
 original runs Perl code that the user supplies, it says so instead of
@@ -154,7 +154,7 @@ and the remaining limits are in [configuration.md](configuration.md).
 
 ## `-ver -v`
 
-- `-ver` prints `13.64`, as exiftool.
+- `-ver` prints `13.65`, as exiftool.
 - `-ver -v` prints `Perl version` as the Lua version, adds a line
   `lexiftool port IDENTITY, Lua X.Y.Z, bytecode yes|no` (IDENTITY a
   `git describe` of the form `vTAG-N-gHASH`, baked in by the build; for
@@ -444,6 +444,17 @@ upstream line recognizable and names the bug in a comment.
   country, region, subregion or time zone for every city. lexiftool clears
   all four lists (and the feature-type lookup filled alongside the fourth)
   before reading them, so the bundled database's indices come out right.
+- **MISB coordinates** (`MISB.pm`, `%latInfo`/`%lonInfo`): the print
+  conversion of every MISB latitude and longitude calls
+  `Image::ExifTool::GPS::ToDMS`, but `MISB.pm` never loads `GPS.pm`.
+  Unless something else in the same process has loaded it, the conversion
+  dies ("Undefined subroutine", a warning only `-v` shows) and exiftool
+  leaves out all of these tags, together with the GPS Composite tags such
+  as `GPSPosition`; the expected output of upstream's own `t/MISB.t` shows
+  exactly that. lexiftool loads the GPS module where the conversion needs
+  it and prints the coordinates, as exiftool does when `GPS.pm` happens to
+  be loaded (for example after a JPEG with GPS information in the same
+  run).
 
 ### Bugs of the Perl interpreter
 

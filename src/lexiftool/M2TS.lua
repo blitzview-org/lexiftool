@@ -374,24 +374,29 @@ local function ParsePID(et, pid, type_, pidName, dataPt)
     elseif type_ == 0x81 or type_ == 0x87 or type_ == 0x91 then
         -- AC-3 audio
         ParseAC3Audio(et, dataPt)
-    elseif type_ == 0x15 then
-        -- packetized metadata (look for MISB code starting after 5-byte header)
-        if isMatch(dataPt, [[(?s)^.{5}\x06\x0e\x2b\x34]]) then
-            more = require('lexiftool.MISB').ParseMISB(et, dataPt, GetTagTable('lexiftool.MISB.Main'))
+    elseif type_ == 0x06 or type_ == 0x15 then
+        -- packetized metadata (look for MISB code, possibly starting after 5-byte header)
+        local ok, c1 = isMatch(dataPt, [[(?s)^(.{5})?\x06\x0e\x2b\x34]])
+        if ok then
+            local tbl = GetTagTable('lexiftool.MISB.Main')
+            local start = perlTruthy(c1) and 5 or 0
+            more = require('lexiftool.MISB').ParseMISB(et, dataPt, tbl, start)
             if not perlTruthy(et.OPTIONS.ExtractEmbedded) then
                 more = 0  -- extract from only the first packet unless ExtractEmbedded is used
+                et:Warn('Use the ExtractEmbedded option to extract all timed metadata',7)
             elseif num(et.OPTIONS.ExtractEmbedded) > 2 then
-                more = 1  -- read past unknown 0x15 packets if ExtractEmbedded > 2
+                more = 1  -- read past unknown packets if ExtractEmbedded > 2
             end
         end
 -- still have a lot of questions about how to decode this...
 -- (see https://exiftool.org/forum/index.php?topic=16486 and ../testpics/gps_video/forum16486.ts)
---    } elsif ($type == 6) {
---        my @a = unpack('x17x2NNx2nx2nx2nx2Cx2a4x2a5x2Nx2Nx2nx2Nx2Nx2Nx2nx2nx2Nx2nx2n', $$dataPt . "        ");
---        my $hi = shift @a;
---        $a[0] = Image::ExifTool::ConvertUnixTime(($a[0] + $hi * 4294967296) * 1e-6, undef, 6);
---        print "@a\n";
---        $more = 1;
+--       } elsif ($type == 6) {
+--           my @a = unpack('x17x2NNx2nx2nx2nx2Cx2a4x2a5x2Nx2Nx2nx2Nx2Nx2Nx2nx2nx2Nx2nx2n', $$dataPt . "        ");
+--           my $hi = shift @a;
+--           $a[0] = Image::ExifTool::ConvertUnixTime(($a[0] + $hi * 4294967296) * 1e-6, undef, 6);
+--           print "@a\n";
+--           $more = 1;
+--       }
     elseif type_ < 0 then
         local ok, c1, c2, c3
         if (function()
@@ -922,10 +927,12 @@ function M2TS.ProcessM2TS(et, dirInfo)
                         if j + descriptor_length > es_info_length then break end
                         local desc = substr(buf2, pos+j, descriptor_length)
                         j = j + descriptor_length
+                        -- interested in any stream with a 'KLVA' descriptor
+                        if desc == 'KLVA' and not perlTruthy(didPID[elementary_pid]) then needPID[elementary_pid] = 1 end
                         if verbose > 1 then
                             local dstr = desc
                             dstr = subst(dstr, [[([\x00-\x1f\x7f-\xff])]], function(c) return sprintf("\\x%.2x",ord(c)) end, 'g')
-                            printf(out, "    ES Descriptor: Type=0x%.2x \"" .. dstr .. "\"\n", descriptor_tag)
+                            printf(out, "    ES Descriptor: Type=0x%.2x \"%s\"\n", descriptor_tag, dstr)
                         end
                         -- parse type-specific descriptor information (once)
                         if not perlTruthy(didPID[pid]) then

@@ -140,7 +140,7 @@ end
 do
     local env = '-u EXIFTOOL_HOME HOME=' .. shquote(tmpDir .. '/empty')
     local out = run(env, '-ver')
-    is('13.64\n', out, '-ver prints the upstream version alone')
+    is('13.65\n', out, '-ver prints the upstream version alone')
     out = run(env, '-ver -v')
     -- the identity is whatever the launcher/build set as
     -- _G.LEXIFTOOL_PORT_VERSION, "Unknown" for this plain source checkout

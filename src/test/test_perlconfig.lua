@@ -203,18 +203,20 @@ local function same(exp, got, name)
         ok(true, name)
         return true
     end
-    local line = 1
+    -- (walks `got` by position: cutting the string after every line would
+    --  copy the rest of a large -listx output once per line)
+    local line, pos = 1, 1
     local e, g = exp .. '\n', got .. '\n'
     for el in e:gmatch('([^\n]*)\n') do
-        local gl = g:match('^([^\n]*)\n')
+        local gl = g:match('^([^\n]*)\n', pos)
         if gl ~= el then
             ok(false, name .. (' (line %d: expected %q, got %q)'):format(line, el, tostring(gl)))
             return false
         end
-        g = g:sub(#gl + 2)
+        pos = pos + #gl + 1
         line = line + 1
     end
-    ok(false, name .. (' (line %d: unexpected %q)'):format(line, g:match('^[^\n]*')))
+    ok(false, name .. (' (line %d: unexpected %q)'):format(line, g:match('^[^\n]*', pos)))
     return false
 end
 

@@ -6059,7 +6059,7 @@ end
 function Writer.Rationalize(val, maxInt)
     if val == 'inf' then return 1, 0 end
     if val == 'undef' then return 0, 0 end
-    local n1, n2 = matches(val, [[^([-+]?\d+)/(\d+)$]])
+    local n1, n2 = matches(val, [[^\+?(-?\d+)/(\d+)$]])
     if n1 then return n1, n2 end -- accept fractional values
     -- Note: Just testing "if $val" doesn't work because '0.0' is true!  (ugghh!)
     val = perl.num(val, '==')       -- (numified once, as Perl caches it)
@@ -8374,9 +8374,9 @@ function Writer.WriteBinaryData(self, dirInfo, tagTablePtr)
                     local subStart = 0
                     --### eval Start ($val, $dirStart)
                     start = start(self, val, subStart)
-                    if start < subStart or start > dataLen then goto next_sub end
+                    if start < subStart or start > dirLen then goto next_sub end
                     len = subdir.DirLen
-                    if not (perlTruthy(len) and len <= dataLen - start) then len = dataLen - start end
+                    if not (perlTruthy(len) and len <= dirLen - start) then len = dirLen - start end
                 end
                 local subdirInfo = {
                     DataPt   = dataPt:tostring(),
