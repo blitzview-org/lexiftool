@@ -112,8 +112,12 @@ CASES
 [ $bad = 0 ] || status=1
 
 for e in $EXAMPLES; do eval "same_${e%%=*}=0 diffs_${e%%=*}=0"; done
+# (GPS.pm preloaded: MISB.pm's coordinate PrintConv calls GPS::ToDMS without
+#  loading GPS.pm, so exiftool alone drops the MISB coordinates;
+#  doc/differences.md, "MISB coordinates" -- no other file changes)
 for f in $all; do
-    "$PERL" vendor/exiftool/exiftool -php -l -G:0:1:2:4 -D -sep ", " "$f" 2>/dev/null |
+    "$PERL" -Ivendor/exiftool/lib -MImage::ExifTool::GPS vendor/exiftool/exiftool \
+        -php -l -G:0:1:2:4 -D -sep ", " "$f" 2>/dev/null |
         LC_ALL=C sed -n 's/^  "\([^"]*\)" => .*/\1/p' | LC_ALL=C grep -v '^SourceFile$' > "$tmp/php.keys" || true
     for e in $EXAMPLES; do
         name=${e%%=*}
