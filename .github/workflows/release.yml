@@ -9,9 +9,9 @@ name: Release
 #                    Linux executable of this run (benchmark.yml)
 #   publish-release  the release: executables, C API zips, benchmark chart
 #                    and table
-#   pages            the Pages site, so that its download pages offer the
-#                    new release at once (pages.yml; the github-pages
-#                    environment must admit the tag, see there)
+#   pages            starts pages.yml on master, so that the download
+#                    pages offer the new release at once (GitHub serves
+#                    only a Pages deployment made from master, see there)
 #
 # Only build and publish: the tagged commit has already been checked by its
 # master run (ci.yml: lint, test, cli-golden, capi, install), and a release
@@ -99,20 +99,22 @@ jobs:
             --draft --title "$GITHUB_REF_NAME" --notes-file notes.md --generate-notes
           gh release edit "$GITHUB_REF_NAME" --draft=false
 
-  # The Pages site (pages.yml), rebuilt once the release is out: its download
-  # pages list the latest release first, so the new one appears at once
-  # rather than with the next push to master. The development build comes
-  # from the latest-dev pre-release as it stands (from_release), and so does
-  # the chart: the site's benchmark page keeps showing the development
-  # snapshot (chart_from_site), as the README says.
+  # The Pages site, rebuilt once the release is out: its download pages list
+  # the latest release first, so the new one appears at once rather than
+  # with the next push to master. Not deployed from here: GitHub serves only
+  # a Pages deployment made from master, and this run belongs to the tag --
+  # so this job starts pages.yml on master (workflow_dispatch; its defaults:
+  # the development build from latest-dev as it stands, the chart the site
+  # already shows). A dispatch with the GITHUB_TOKEN does start a run.
   pages:
-    name: Pages site
+    name: refresh the Pages site
     needs: publish-release
     permissions:
-      contents: read
-      pages: write
-      id-token: write
-    uses: ./.github/workflows/pages.yml
-    with:
-      from_release: true
-      chart_from_site: true
+      actions: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: start pages.yml on master
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml -R "$GITHUB_REPOSITORY" --ref master

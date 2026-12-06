@@ -13,26 +13,26 @@ name: Pages
 #                      pre-release, the development build
 #
 # A deployment replaces the whole site, so every deployment builds all of
-# it. Reusable only, three callers:
+# it. GitHub serves only a deployment made from master (one from a tag is
+# accepted, reported as a success and never served), so every caller runs
+# on master:
 #   ci.yml             on master, after publish-latest-dev: the development
 #                      build's zips are the run's artifacts, i.e. exactly
 #                      the files that job has just attached to latest-dev --
 #                      the links on the pages resolve from the moment they
 #                      go up
-#   release.yml        on a version tag, after publish-release: the new
-#                      release on the download pages at once; the
-#                      development build's zips are fetched from latest-dev
-#                      as it stands (from_release), and the chart is the
-#                      one the site already shows (chart_from_site), that of
-#                      the development snapshot
 #   benchmark.yml      started by hand with `publish`: a new chart; the zips
 #                      are fetched from the latest-dev pre-release as it
 #                      stands (from_release), the run itself publishes none
+#   workflow_dispatch  started on master by release.yml once a release is
+#                      out (or by hand): the new release on the download
+#                      pages at once; the development build's zips come
+#                      from latest-dev as it stands and the chart is the one
+#                      the site already shows, that of the development
+#                      snapshot (both inputs default to true here)
 #
 # Needs, once, in the repository settings: Pages -> Build and deployment ->
-# Source: GitHub Actions; and Environments -> github-pages -> Deployment
-# branches and tags: the branch master and the tag pattern v*, for
-# release.yml deploys from its tag (GitHub refuses any other ref).
+# Source: GitHub Actions.
 
 on:
   workflow_call:
@@ -45,6 +45,16 @@ on:
         description: keep the benchmark page the site already shows instead of this run's benchmark report
         type: boolean
         default: false
+  workflow_dispatch:
+    inputs:
+      from_release:
+        description: take the development build's zips from the published latest-dev pre-release (a manual run has no artifacts of its own)
+        type: boolean
+        default: true
+      chart_from_site:
+        description: keep the benchmark page the site already shows (a manual run has no benchmark report of its own)
+        type: boolean
+        default: true
 
 permissions:
   contents: read
