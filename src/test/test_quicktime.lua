@@ -2,14 +2,17 @@
 -- File:         test/test_quicktime.lua
 -- Ported from:  t/QuickTime.t
 --
--- Description:  Lua port of tests 2-3 of the upstream QuickTime.t (the Perl
---               original): extracts information from t/images/QuickTime.mov and
---               t/images/QuickTime.m4a and compares against the vendored
---               standard outputs (t/QuickTime_2.out / t/QuickTime_3.out).
+-- Description:  Lua port of tests 2-3 and 23 of the upstream QuickTime.t (the
+--               Perl original): extracts information from t/images/QuickTime.mov
+--               and t/images/QuickTime.m4a and compares against the vendored
+--               standard outputs (t/QuickTime_2.out / t/QuickTime_3.out); adds
+--               EXIF and XMP items to t/images/QuickTime.avif and checks the
+--               IDs of the new 'infe' entries (test 23).
 --
 -- Port notes:   Read-only scope: the MOV/M4A atom parser. Embedded Pentax
 --               MakerNotes, XMP and Composite tags are deferred, so the goldens
 --               will only be partially matched until those slices land.
+--               The write tests 4-22 are covered by the CLI golden test.
 --               Plus a port-only check of the Binary exception to the
 --               trailing-NUL strip of string 'data' atoms.
 --------------------------------------------------------------------------------
@@ -34,6 +37,32 @@ for _, ext in ipairs(files) do
     local exifTool = lexiftool:new()
     local info = exifTool:ImageInfo(T_DIR .. '/images/QuickTime.' .. ext)
     ok(check(exifTool, info, testname, testnum), 'test ' .. testnum .. ' matches (' .. ext .. ')')
+end
+
+-- test 23: Add EXIF and XMP items to an AVIF with an alternate group (ID 4)
+do
+    testnum = testnum + 20  -- (tests 4-22 are not ported here)
+    local exifTool = lexiftool:new()
+    exifTool:SetNewValue('EXIF:Artist', 'Example')
+    exifTool:SetNewValue('XMP-dc:Title', 'Example')
+    local image = { ref = 'SCALAR' }
+    local okay = exifTool:WriteInfo(T_DIR .. '/images/QuickTime.avif', image) == 1
+    local data = okay and image.value:tostring() or ''
+    -- IDs 1-3 belong to existing items. Check the IDs in the new infe entries.
+    for _, entry in ipairs({ { 5, 'Exif' }, { 6, 'mime' } }) do
+        local fields = string.pack('>I2I2c4', entry[1], 0, entry[2])
+        -- (upstream: $data =~ /infe\x02...\Q$fields\E/s)
+        local found = false
+        local pos = 1
+        while true do
+            local i = data:find('infe\2', pos, true)
+            if not i then break end
+            if data:sub(i + 8, i + 7 + #fields) == fields then found = true break end
+            pos = i + 1
+        end
+        if not found then okay = false end
+    end
+    ok(okay, 'test ' .. testnum .. ': new infe entries get IDs 5 (Exif) and 6 (mime)')
 end
 
 -- (port-only addition) a trailing NUL of a string 'data' atom is removed

@@ -33,7 +33,9 @@
 --               loop's `next` is a goto to a label at the end of the loop
 --               body.  In ParsePID, an elsif that
 --               tests a match and then reads its captures calls an inline
---               function that assigns them.
+--               function that assigns them.  `ParseMPEGAudioVideo(...)
+--               or $more = 1` tests the 0/1 result with perlTruthy (0 is
+--               true in Lua).
 --------------------------------------------------------------------------------
 
 local ExifTool = require('lexiftool')
@@ -317,10 +319,10 @@ local function ParsePID(et, pid, type_, pidName, dataPt)
     local more = 0
     if type_ == 0x01 or type_ == 0x02 then
         -- MPEG-1/MPEG-2 Video
-        require('lexiftool.MPEG').ParseMPEGAudioVideo(et, dataPt)
+        if not perlTruthy(require('lexiftool.MPEG').ParseMPEGAudioVideo(et, dataPt)) then more = 1 end
     elseif type_ == 0x03 or type_ == 0x04 then
         -- MPEG-1/MPEG-2 Audio
-        require('lexiftool.MPEG').ParseMPEGAudio(et, dataPt)
+        if not perlTruthy(require('lexiftool.MPEG').ParseMPEGAudio(et, dataPt)) then more = 1 end
     elseif type_ == 6 and pid == 0x0300 then
         -- LIGOGPSINFO
         -- unknown dashcam (../testpics/gps_video/Wrong Way pass.ts, 160 bytes, not fuzzed)
@@ -667,7 +669,7 @@ function M2TS.ProcessM2TS(et, dirInfo)
     SetByteOrder('MM')
     local tagTablePtr = GetTagTable('lexiftool.M2TS.Main')
 
-    -- PID lookup strings (will add to this with entries from program map table)
+    -- PID lookup strings (will add to this with entries from program map table(s))
     local pidName = {
         [0] = 'Program Association Table',
         [1] = 'Conditional Access Table',
@@ -799,7 +801,7 @@ function M2TS.ProcessM2TS(et, dirInfo)
         -- or if we are just looking for the last timestamp
         if not (payload_data_exists ~= 0 and backScan == nil) then goto next end
 
-       -- decode payload data
+        -- decode payload data
         if pid == 0 or              -- program association table
             pmt[pid] ~= nil         -- program map table(s)
         then

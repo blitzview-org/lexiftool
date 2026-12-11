@@ -100,7 +100,8 @@ Narrowing works the same for all targets, e.g.
 Both trees (`test-cli-ref/`, `test-cli-out/`, gitignored) have the same
 layout: one directory per case, `<group>/<variant>/<case>`, holding
 `stdout.txt`, `stderr.txt`, `exit.txt`, the fingerprints of `work/` before
-and after the call (`stat-before.txt`, `stat.txt`) and `work/` itself. A
+and after the call (`stat-before.txt`, `stat.txt`; a symbolic link appears
+there with its target, `-> TARGET`) and `work/` itself. A
 case is therefore inspected with an ordinary `diff`:
 
 ```
@@ -285,7 +286,10 @@ has exactly the recorded form:
   right one; the recorded edits per file (lines replaced, inserted or
   removed, found in order, or for binary output such as `-b` the exact
   bytes of a fixture) turn the reference into exactly the test side, and no
-  other file differs;
+  other file differs (for a write case, edits of `stat.txt` cover the
+  `work/` files it lists; their permission number, which is the platform's,
+  is written `<mode>` and must be the one the matching reference lines
+  carry);
 - `perl-bug`: only for a reference built by a Perl of the recorded platform
   and releases, and every differing line shows exactly the bug's wrong value
   in the reference and the right one on the test side.

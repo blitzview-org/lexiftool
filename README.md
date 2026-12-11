@@ -101,7 +101,7 @@ lexiftool_close(s);
 
 ## Status
 
-- Tracks ExifTool 13.65 (`vendor/exiftool`, a git submodule of the upstream
+- Tracks ExifTool 13.68 (`vendor/exiftool`, a git submodule of the upstream
   repository).
 - Reading and writing are ported; the command-line tool `lexiftool` accepts
   exiftool's command lines and produces byte-identical output for them.

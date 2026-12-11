@@ -115,11 +115,21 @@ function Driver:prepare(case, caseDir)
     for _, p in ipairs(case.copy or {}) do
         -- (a table entry { from = path, as = name } places the copy under a
         --  name of its own, made at test time -- e.g. a non-ASCII one that
-        --  the checkout does not carry)
-        local from, as = p, nil
-        if type(p) == 'table' then from, as = p.from, p.as end
-        placed[#placed + 1] = work .. '/' .. (as or from:match('[^/\\]+$') or from)
-        place(self.repoDir .. '/' .. from, placed[#placed])
+        --  the checkout does not carry; { link = target, as = name } makes
+        --  name a symbolic link to target instead, which need not exist.
+        --  Not on Windows: a symbolic link there needs a privilege, and the
+        --  harness walks work/ with stat -- the case then runs without it,
+        --  alike for both tools)
+        if type(p) == 'table' and p.link then
+            if package.config:sub(1, 1) ~= '\\' then
+                assert(lfs.link(p.link, work .. '/' .. p.as, true))
+            end
+        else
+            local from, as = p, nil
+            if type(p) == 'table' then from, as = p.from, p.as end
+            placed[#placed + 1] = work .. '/' .. (as or from:match('[^/\\]+$') or from)
+            place(self.repoDir .. '/' .. from, placed[#placed])
+        end
     end
     if case.prepare ~= 'file' then
         -- Named src.jpg regardless of which image it came from, so %SRC% is
@@ -209,6 +219,11 @@ function Driver.fingerprint(root)
             if a then
                 if a.mode == 'directory' then
                     walk(r)
+                elseif a.mode == 'link' then
+                    -- (a symbolic link, by its target: whether it is still
+                    --  there and still a link)
+                    lines[#lines + 1] = ('./%s\t-> %s'):format(
+                        r, lfs.symlinkattributes(dir .. '/' .. f, 'target') or '?')
                 elseif a.mode == 'file' then
                     local data = Util.readFile(dir .. '/' .. f) or ''
                     lines[#lines + 1] = ('./%s\t%d %s %o\t%s'):format(

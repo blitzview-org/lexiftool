@@ -3432,7 +3432,8 @@ function Writer.AddUserDefinedTags(tableName, addTags)
     for _, tagID in ipairs(tagIDs) do
         if not ExifTool.specialTags[tagID] then
             table_[tagID] = nil -- delete old entry if it existed
-            ExifTool.AddTagToTable(table_, tagID, addTags[tagID], 1)
+            local tagInfo = ExifTool.AddTagToTable(table_, tagID, addTags[tagID], 1)
+            if tableName == 'lexiftool.ExifTool.Composite' then tagInfo.IsComposite = 1 end
             num = num + 1
         end
     end

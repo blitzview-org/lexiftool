@@ -16,8 +16,9 @@
 --               including alternate-language tags (Keys, ItemList and
 --               UserData), tag and directory creation and deletion, Keys
 --               (WriteKeys and the index remapping in the ItemList), HEIC
---               items (WriteItemInfo, the mdat edits, and the restriction of
---               item properties to the primary item), WriteLast boxes after
+--               items (WriteItemInfo, the mdat edits, new item IDs that skip
+--               the entity-group IDs of 'grpl' (GroupIDs), and the
+--               restriction of item properties to the primary item), WriteLast boxes after
 --               the media data, and the trailers: those IdentifyTrailers
 --               finds from the end of the file and those recognised from
 --               their first bytes after the last atom are copied or deleted
@@ -631,6 +632,38 @@ function WriteQuickTime.WriteKeys(et, dirInfo, tagTablePtr)
 end
 
 --------------------------------------------------------------------------------
+-- Get lookup for ID's used in group list (ref github543)
+-- Inputs: 0) data ref, 1) grpl BoxPos
+-- Returns: hash ref for ID lookup, or undef for an invalid box
+function WriteQuickTime.GroupIDs(dataPt, box)
+    local ids = { }
+    if not box then return ids end
+    local pos, size = box[1], box[2]
+    local end_ = pos + size
+   -- get position of grpl contents (skipping extended size if necessary)
+    pos = pos + (Get32u(dataPt, pos) == 1 and 16 or 8)
+    while pos < end_ do
+        if pos + 8 > end_ then return nil end
+        local len = Get32u(dataPt, pos)
+        local type_ = substr(dataPt, pos + 4, 4)
+        local hdr = 8
+        if len == 1 then -- extended size?
+            if pos + 16 > end_ then return nil end
+            len = ExifTool.Get64u(dataPt, pos + 8)
+            hdr = 16
+        end
+        if len < hdr or pos + len > end_ then return nil end
+        if not (type_ == 'free' or type_ == 'skip') then
+            if type_ == 'uuid' then hdr = hdr + 16 end
+            if hdr + 12 > len then return nil end
+            ids[Get32u(dataPt, pos + hdr + 4)] = 1
+        end
+        pos = pos + len
+    end
+    return ids
+end
+
+--------------------------------------------------------------------------------
 -- Write ItemInformation in HEIC files
 -- Inputs: 0) ExifTool ref, 1) dirInfo ref (with BoxPos entry), 2) output buffer ref
 -- Returns: mdat edit list ref (empty if nothing changed)
@@ -652,12 +685,10 @@ function WriteQuickTime.WriteItemInfo(et, dirInfo, outfile)
     -- extract information from EXIF/XMP metadata items
     local primary = et.PrimaryItem
     local curPos = raf:Tell()
-    local lastID = 0
-    local ids = { }
-    for id in pairs(items) do ids[#ids + 1] = id end
-    tsort(ids)
-    for _, id in ipairs(ids) do
-        lastID = id
+    local itemIDs = { }
+    for k in pairs(items) do itemIDs[#itemIDs + 1] = k end
+    tsort(itemIDs)
+    for _, id in ipairs(itemIDs) do
         if primary == nil then primary = id end -- assume primary is lowest-number item if pitm missing
         local item = items[id]
         -- only edit primary EXIF/XMP metadata
@@ -810,7 +841,7 @@ function WriteQuickTime.WriteItemInfo(et, dirInfo, outfile)
                             local nlen, lenPt = extent[4], extent[5]
                             if nlen == 8 then
                                 Writer.Set64u(n, outfile, boxPos.iloc[1] + 8 + lenPt)
-                            elseif n <= 0xffffffff then
+                            elseif nlen == 4 and n <= 0xffffffff then
                                 ExifTool.Set32u(n, outfile, boxPos.iloc[1] + 8 + lenPt)
                             else
                                 et:Error("Can't yet promote iloc length to 64 bits")
@@ -834,7 +865,7 @@ function WriteQuickTime.WriteItemInfo(et, dirInfo, outfile)
 
     -- add necessary metadata types if they didn't already exist
     -- (upstream also builds a %usedID lookup here that it never reads again)
-    local countNew, add = nil, { }
+    local countNew, add, lastID, groupIDs = nil, { }, nil, nil
     for _, nm in ipairs({ 'EXIF', 'XMP' }) do
         name = nm
         if did[name] or not (et.ADD_DIRS and et.ADD_DIRS[name] ~= nil) then goto nextName end
@@ -888,6 +919,20 @@ function WriteQuickTime.WriteItemInfo(et, dirInfo, outfile)
                 irefVer = (primary < 0x10000) and 0 or 1
                 boxPos.iref = { boxPos.iinf[1] + boxPos.iinf[2], 0, irefVer }
             end
+            if not perlTruthy(lastID) then
+                lastID = itemIDs[#itemIDs] or 0  -- highest item number in iinf box
+                -- account for item ID's in grpl box
+                groupIDs = WriteQuickTime.GroupIDs(outfile, boxPos.grpl)
+                if not groupIDs then et:Error('Invalid entity group box') break end
+            end
+            while groupIDs[lastID + 1] do lastID = lastID + 1 end  -- skip ID's used by groups
+            lastID = lastID + 1
+            local newID = lastID  -- keep iinf entries in order
+            local ilocVer = ExifTool.Get8u(outfile, boxPos.iloc[1] + 8)
+            if newID > 0xffffffff or (newID > 0xffff and (not perlTruthy(irefVer) or ilocVer < 2)) then
+                et:Error("Can't create " .. name .. '. Item ID too large for iref or iloc')
+                break
+            end
             if #hdr > 0 then newVal = hdr .. newVal end
             -- add new infe to iinf
             if add.iinf == nil then add.iinf, add.iref, add.iloc = '', '', '' end
@@ -913,8 +958,6 @@ function WriteQuickTime.WriteItemInfo(et, dirInfo, outfile)
                 type_ = 'Exif\0'
                 mime = ''
             end
-            lastID = lastID + 1
-            local newID = lastID -- use next highest available ID (so ID's in iinf are in order)
             --[retracted] # create new item information hash to save infe box in case we need it for sorting
             --[retracted] my $item = $$items{$id} = { };
             -- add new infe entry to iinf box
@@ -937,7 +980,6 @@ function WriteQuickTime.WriteItemInfo(et, dirInfo, outfile)
                 add.iref = add.iref .. perl.pack('Na4nnn' .. fmt, siz, 'cdsc', newID, num, primary, tmap)
             end
             -- add new entry to iloc table (see ISO14496-12:2015 pg.79)
-            local ilocVer = ExifTool.Get8u(outfile, boxPos.iloc[1] + 8)
             local siz = Get16u(outfile, boxPos.iloc[1] + 12)  -- get size information
             local noff = (siz >> 12)
             local nlen = (siz >> 8) & 0x0f

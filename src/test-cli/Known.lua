@@ -44,8 +44,8 @@ local Known = {}
 --         warning the port cannot), 'order' -- the same lines in another
 --         order (Perl hash order), 'unnamed' -- the same lines, but the
 --         test side has the warning without Perl's variable name
---         ("Use of uninitialized value $x in" -> "Use of uninitialized
---         value in"), 'hash-order' -- Perl's hash order decides: exiftool
+--         ("Use of uninitialized value $x in", also a capture variable
+--         such as $7 -> "Use of uninitialized value in"), 'hash-order' -- Perl's hash order decides: exiftool
 --         walks a hash (`keys %h`) whose order Perl fixes per process (the
 --         harness pins PERL_HASH_SEED, which still leaves reference keys to
 --         their addresses), lexiftool walks it in its own fixed order
@@ -67,13 +67,16 @@ local Known = {}
 --         exiftool gives a wrong result on a bug of its own that the port
 --         does not reproduce (`file` and `lines` unused): `edits` maps each
 --         file that may differ to its edits, and every file of the case that
---         differs must be one of them. An edit is either a list of hunks as
+--         differs must be one of them (a write case's stat.txt covers its
+--         work/ entries). An edit is either a list of hunks as
 --         for 'hash-order' (the reference's lines with every hunk's ref
 --         lines, found in this order, replaced by its test lines, must give
 --         exactly the test side) or `{ bytes = { ref = S, image = NAME,
 --         offset = N, length = L } }`: the reference is exactly the string
 --         S and the test side exactly the L bytes at offset N of the fixture
---         NAME (src/test/images), for binary output such as -b, 'perl-bug'
+--         NAME (src/test/images), for binary output such as -b; in a stat
+--         file's hunks the permission number is spelled <mode> (it is the
+--         platform's), the number the matching reference lines carry, 'perl-bug'
 --         -- a bug of the Perl interpreter (`bug`, a key of Known.PERL_BUGS)
 --         that the port does not reproduce; the entry applies only where
 --         the reference's Perl runs on the bug's platform, and matches only
@@ -116,77 +119,21 @@ for _, label in ipairs({ 'default', 'a-u-ee-G1', 'imageDataHash', 'archive-v3', 
         why = Known.WHY_7Z_ATTR }
 end
 
--- Pentax.pm lists the ImageTone values of the GR IV Monochrome as 33024 to
--- 33029 and then Custom 1 to 3 with the key 33024 again; in a Perl hash the
--- last one wins, so exiftool prints 33024 as "Custom 3" (doc/differences.md).
--- lex_Pentax_ImageToneGRIV.jpg has that value; -listx carries the value list.
-Known.WHY_PENTAX_TONE = 'Pentax.pm gives ImageTone 33024 four times and the last ("Custom 3") wins; ' ..
-    'the port prints "Standard"'
-local function toneLine(prefix)
-    return { { ref = { prefix .. 'Custom 3' }, test = { prefix .. 'Standard' } } }
-end
-Known.GOLDEN['read/default/lex_Pentax_ImageToneGRIV.jpg'] = {
-    form = 'upstream-fix', why = Known.WHY_PENTAX_TONE,
-    edits = { ['stdout.txt'] = toneLine('Image Tone                      : ') } }
-Known.GOLDEN['read/a-u-ee-G1/lex_Pentax_ImageToneGRIV.jpg'] = {
-    form = 'upstream-fix', why = Known.WHY_PENTAX_TONE,
-    edits = { ['stdout.txt'] = toneLine('[Pentax]        Image Tone                      : ') } }
-Known.GOLDEN['read/pentax-imagetone/lex_Pentax_ImageToneGRIV.jpg'] = {
-    form = 'upstream-fix', why = Known.WHY_PENTAX_TONE,
-    edits = { ['stdout.txt'] = toneLine('[Pentax]        Image Tone                      : ') } }
-
--- QuickTime.pm lists the PreviewImage of a `skip` atom (DuDuBell M1) after
--- the unconditional Skip entry, so exiftool never extracts it (doc/
--- differences.md); lex_QuickTime_SkipPreview.mov has that layout, and the
--- third `skip` atom of lex_QuickTime_VideoExt.mp4 (12 bytes and a JPEG start)
--- matches the preview's condition too. In -listx the two entries swap their
--- index. (The outputs of the `dir` and `stay` groups are sorted.)
-Known.WHY_QT_SKIP = 'QuickTime.pm puts the skip atom\'s PreviewImage after the unconditional Skip ' ..
-    'entry, so exiftool never extracts it; the port checks the preview first'
-local function qtFix(case, hunks)
-    Known.GOLDEN[case] = { form = 'upstream-fix', why = Known.WHY_QT_SKIP, edits = { ['stdout.txt'] = hunks } }
-end
-local function swap(ref, test) return { { ref = { ref }, test = { test } } } end
-local function insert(after, line) return { { ref = { after }, test = { after, line } } } end
-qtFix('read/default/lex_QuickTime_SkipPreview.mov',
-      insert('Compatible Brands               : qt',
-             'Preview Image                   : (Binary data 332 bytes, use -b option to extract)'))
-qtFix('read/a-u-ee-G1/lex_QuickTime_SkipPreview.mov',
-      swap('[QuickTime]     Skip                            : (Binary data 344 bytes, use -b option to extract)',
-           '[QuickTime]     Preview Image                   : (Binary data 332 bytes, use -b option to extract)'))
-Known.GOLDEN['read/qt-skip-preview/lex_QuickTime_SkipPreview.mov'] = {
-    form = 'upstream-fix', why = Known.WHY_QT_SKIP,
-    edits = { ['stdout.txt'] = { bytes = { ref = '', image = 'lex_QuickTime_SkipPreview.mov',
-                                           offset = 40, length = 332 } } } }
-qtFix('read/default/lex_QuickTime_VideoExt.mp4',
-      insert('Version                         : 2.1',
-             'Preview Image                   : (Binary data 8 bytes, use -b option to extract)'))
-local QT_VIDEOEXT_G1 = swap(
-    '[QuickTime]     Skip                            : (Binary data 20 bytes, use -b option to extract)',
-    '[QuickTime]     Preview Image                   : (Binary data 8 bytes, use -b option to extract)')
-qtFix('read/a-u-ee-G1/lex_QuickTime_VideoExt.mp4', QT_VIDEOEXT_G1)
-qtFix('read/qt-new/lex_QuickTime_VideoExt.mp4', QT_VIDEOEXT_G1)
-qtFix('stay/s-stdin-qt-fast/all', QT_VIDEOEXT_G1)
-qtFix('read/qt-new-j/lex_QuickTime_VideoExt.mp4',
-      insert('  "QuickTime:Version": "2.1",',
-             '  "QuickTime:PreviewImage": "(Binary data 8 bytes, use -b option to extract)",'))
-qtFix('read/qt-new-v3/lex_QuickTime_VideoExt.mp4', swap('  Skip = ........', '  PreviewImage = ........'))
-
--- -listx (sorted): one "Custom 3" fewer, one "Standard" more, and the index
--- of the two `skip` entries swapped -- both bugs at once
-for _, label in ipairs({ 'd-listx-all', 'd-listx-lang0' }) do
-    Known.GOLDEN['dir/' .. label .. '/all'] = {
-        form = 'upstream-fix', why = Known.WHY_PENTAX_TONE .. '; ' .. Known.WHY_QT_SKIP,
-        edits = { ['stdout.txt'] = {
-            { ref = { "    <val lang='en'>Custom 3</val>", "    <val lang='en'>Custom 4</val>" },
-              test = { "    <val lang='en'>Custom 4</val>" } },
-            { ref = { "    <val lang='en'>Standard</val>", "    <val lang='en'>Stanford MIPS-X</val>" },
-              test = { "    <val lang='en'>Standard</val>", "    <val lang='en'>Standard</val>",
-                       "    <val lang='en'>Stanford MIPS-X</val>" } },
-            { ref = { " <tag id='skip' name='PreviewImage' index='5' type='?' writable='false' g2='Preview'>",
-                      " <tag id='skip' name='Skip' index='4' type='?' writable='false'>" },
-              test = { " <tag id='skip' name='PreviewImage' index='4' type='?' writable='false' g2='Preview'>",
-                       " <tag id='skip' name='Skip' index='5' type='?' writable='false'>" } } } } }
+-- QuickTime.pm ParseAlternatives reads the entity IDs of an 'altr' entity
+-- group from offset 8, where the entity count is, so its -v line starts
+-- with the count and drops the last ID (doc/differences.md). QuickTime.avif
+-- and lex_QuickTime_IlocV1.avif group the items 2 and 1 (read/v2 has them
+-- with TEST_CLI_SCOPE=all).
+Known.WHY_QT_ALTR = 'QuickTime.pm ParseAlternatives reads the altr entity IDs one field early, so the verbose ' ..
+    'line starts with the entity count and drops the last ID; the port reads the IDs after the count'
+for _, image in ipairs({ 'QuickTime.avif', 'lex_QuickTime_IlocV1.avif' }) do
+    for _, label in ipairs({ 'qt-avif-v2', 'v2' }) do
+        Known.GOLDEN['read/' .. label .. '/' .. image] = {
+            form = 'upstream-fix', why = Known.WHY_QT_ALTR,
+            edits = { ['stdout.txt'] = {
+                { ref = { '  | |   Group 4 alternatives: 2 2' },
+                  test = { '  | |   Group 4 alternatives: 2 1' } } } } }
+    end
 end
 
 -- Geolocation.pm ReadDatabase never clears @countryList/@regionList/
@@ -210,87 +157,166 @@ Known.GOLDEN['read/api-geodir-trunc-list/GPS.jpg'] = {
         { ref = { '[ExifTool]      Geolocation Country             : Falkland Islands' },
           test = { '[ExifTool]      Geolocation Country             : United Kingdom' } } } } }
 
--- MISB.pm's %latInfo/%lonInfo print conversion calls Image::ExifTool::GPS::
--- ToDMS, but MISB.pm never loads GPS.pm; unless something else in the
--- process already loaded it, the conversion dies and exiftool drops every
--- MISB latitude/longitude, together with the GPS Composite tags such as
--- GPSPosition. The port loads GPS.lua where the conversion needs it and
--- prints the coordinates (doc/differences.md "MISB coordinates").
-Known.WHY_MISB_COORDS = 'MISB.pm never loads GPS.pm, so its ToDMS print conversion dies and exiftool drops ' ..
-    'every MISB latitude/longitude and the GPS Composite tags that depend on them; the port loads GPS.lua ' ..
-    'and prints them'
-local function insertLines(after, ...)
-    return { { ref = { after }, test = { after, ... } } }
-end
-local function concatHunks(...)
-    local out = {}
-    for _, hunks in ipairs({ ... }) do
-        for _, h in ipairs(hunks) do out[#out + 1] = h end
+-- Two MISB.pm group-name bugs, both in lex_MISB_LocalSets.ts with -G1: the
+-- SetGroup1 of the UAS Datalink Segment and Amend sets is read only from the
+-- top-level keys, which never have it, so their tags stay "UASDatalink"; and
+-- the time stamps of all MISB local sets share one Groups hash (%timeInfo),
+-- which takes the family 1 group of the first one asked for -- here
+-- "UASDatalink" for the Range Image, Composite Imaging and Geopositioning
+-- time stamps (doc/differences.md "MISB Segment and Amend sets", "MISB time
+-- stamps"). The port gives each tag the group of its own set.
+Known.WHY_MISB_GROUPS = 'MISB.pm never applies the SetGroup1 of the Segment/Amend sets and shares one Groups ' ..
+    'hash among all %timeInfo time stamps, so these tags show the family 1 group "UASDatalink"; the port ' ..
+    'gives them their own set\'s group'
+Known.GOLDEN['read/a-u-ee-G1/lex_MISB_LocalSets.ts'] = {
+    form = 'upstream-fix', why = Known.WHY_MISB_GROUPS,
+    edits = { ['stdout.txt'] = {
+        { ref = { '[UASDatalink]   Checksum                        : 7263',
+                  '[UASDatalink]   Range Image Precision Time Stamp: 2023:11:14 22:13:21.000000Z',
+                  '[UASDatalink]   Comp Imaging Precision Time Stamp: 2023:11:14 22:13:22.000000Z' },
+          test = { '[UASDatalink]   Checksum                        : 7263' } },
+        { ref = { '[UASDatalink]   GPS Track                       : 45.0006866559853',
+                  '[UASDatalink]   Mission ID                      : SegMission',
+                  '[UASDatalink]   GPS Track                       : 90.0013733119707',
+                  '[UASDatalink]   GPS Latitude                    : 54 deg 40\' 52.76" N',
+                  '[UASDatalink]   Tail Number                     : AmendTail',
+                  '[UASDatalink]   GPS Track                       : 180.002746623941',
+                  '[UASDatalink]   Geopos Precision Time Stamp     : 2023:11:14 22:13:23.000000Z' },
+          test = { '[UASDatalink]   GPS Track                       : 45.0006866559853' } },
+        { ref = { '[SAR]           Aperture Duration               : 1000 us' },
+          test = { '[SAR]           Aperture Duration               : 1000 us',
+                   '[RangeImage]    Range Image Precision Time Stamp: 2023:11:14 22:13:21.000000Z' } },
+        { ref = { '[Georeg]        Correspondence Points Row Col   : (Binary data 2 bytes, use -b option to extract)' },
+          test = { '[Georeg]        Correspondence Points Row Col   : (Binary data 2 bytes, use -b option to extract)',
+                   '[CompImage]     Comp Imaging Precision Time Stamp: 2023:11:14 22:13:22.000000Z' } },
+        { ref = { '[CompImage]     Z-Order                         : 3' },
+          test = { '[CompImage]     Z-Order                         : 3',
+                   '[Segment]       Mission ID                      : SegMission',
+                   '[Segment]       GPS Track                       : 90.0013733119707',
+                   '[Segment]       GPS Latitude                    : 54 deg 40\' 52.76" N',
+                   '[Amend]         Tail Number                     : AmendTail',
+                   '[Amend]         GPS Track                       : 180.002746623941' } },
+        { ref = { '[Geopos]        Image Rows                      : 1080' },
+          test = { '[Geopos]        Image Rows                      : 1080',
+                   '[Geopos]        Geopos Precision Time Stamp     : 2023:11:14 22:13:23.000000Z' } } } } }
+
+-- -listx (sorted): exiftool's -listx asks the Composite Imaging time stamp
+-- first, so every %timeInfo time stamp of the other MISB tables carries
+-- g1='CompImage'; the port lists each with its own table's group (no g1)
+local MISB_LISTX = {
+    " <tag id='1' name='RangeImagePrecisionTimeStamp' type='int64u' writable='false' g1='CompImage' g2='Time'>",
+    " <tag id='131' name='TakeOffTime' type='int64u' writable='false' g1='CompImage' g2='Time'>",
+    " <tag id='2' name='GPSDateTime' type='int64u' writable='false' g1='CompImage' g2='Time'>",
+    " <tag id='2' name='PrecisionTimeStamp' type='int64u' writable='false' g1='CompImage' g2='Time'>",
+    " <tag id='23' name='RefFramePrecisionTimeStamp' type='int64u' writable='false' g1='CompImage' g2='Time'>",
+    " <tag id='43' name='GeoposPrecisionTimeStamp' type='int64u' writable='false' g1='CompImage' g2='Time'>",
+    " <tag id='72' name='EventStartTime' type='int64u' writable='false' g1='CompImage' g2='Time'>",
+}
+for _, label in ipairs({ 'd-listx-all', 'd-listx-lang0' }) do
+    local hunks = {}
+    for _, line in ipairs(MISB_LISTX) do
+        hunks[#hunks + 1] = { ref = { line }, test = { (line:gsub(" g1='CompImage'", '')) } }
     end
-    return out
+    Known.GOLDEN['dir/' .. label .. '/all'] = {
+        form = 'upstream-fix', why = Known.WHY_MISB_GROUPS,
+        edits = { ['stdout.txt'] = hunks } }
 end
-Known.GOLDEN['read/default/MISB.ts'] = {
-    form = 'upstream-fix', why = Known.WHY_MISB_COORDS,
-    edits = { ['stdout.txt'] = concatHunks(
-        insertLines('Image Coordinate System         : Geodetic WGS84',
-            'GPS Latitude                    : 54 deg 40\' 52.76" N',
-            'GPS Longitude                   : 110 deg 10\' 6.82" W'),
-        insertLines('Target Width                    : 0.00106403604174592',
-            'Frame Center Latitude           : 54 deg 44\' 56.84" N',
-            'Frame Center Longitude          : 110 deg 2\' 47.90" W'),
-        insertLines('Frame Center Elevation          : -4.52 m',
-            'Target Location Latitude        : 54 deg 44\' 56.84" N',
-            'Target Location Longitude       : 110 deg 2\' 47.90" W'),
-        insertLines('Warning                         : [minor] Use the ExtractEmbedded option to extract all timed metadata',
-            'GPS Position                    : 54 deg 40\' 52.76" N, 110 deg 10\' 6.82" W')) } }
-Known.GOLDEN['read/default/MISB2.ts'] = {
-    form = 'upstream-fix', why = Known.WHY_MISB_COORDS,
-    edits = { ['stdout.txt'] = concatHunks(
-        insertLines('Image Coordinate System         : ',
-            'GPS Latitude                    : 41 deg 8\' 37.84" N',
-            'GPS Longitude                   : 104 deg 48\' 20.15" W'),
-        insertLines('Target Width                    : 0',
-            'Frame Center Latitude           : 41 deg 8\' 17.91" N',
-            'Frame Center Longitude          : 104 deg 47\' 7.81" W'),
-        insertLines('Warning                         : [minor] Use the ExtractEmbedded option to extract all timed metadata',
-            'GPS Position                    : 41 deg 8\' 37.84" N, 104 deg 48\' 20.15" W')) } }
-Known.GOLDEN['read/a-u-ee-G1/MISB.ts'] = {
-    form = 'upstream-fix', why = Known.WHY_MISB_COORDS,
-    edits = { ['stdout.txt'] = concatHunks(
-        insertLines('[MISB]          Image Coordinate System         : Geodetic WGS84',
-            '[MISB]          GPS Latitude                    : 54 deg 40\' 52.76" N',
-            '[MISB]          GPS Longitude                   : 110 deg 10\' 6.82" W'),
-        insertLines('[MISB]          Target Width                    : 0.00106403604174592',
-            '[MISB]          Frame Center Latitude           : 54 deg 44\' 56.84" N',
-            '[MISB]          Frame Center Longitude          : 110 deg 2\' 47.90" W'),
-        insertLines('[MISB]          Frame Center Elevation          : -4.52 m',
-            '[MISB]          Target Location Latitude        : 54 deg 44\' 56.84" N',
-            '[MISB]          Target Location Longitude       : 110 deg 2\' 47.90" W'),
-        insertLines('[MISB]          Checksum                        : 7263',
-            '[Composite]     GPS Position                    : 54 deg 40\' 52.76" N, 110 deg 10\' 6.82" W')) } }
-Known.GOLDEN['read/a-u-ee-G1/MISB2.ts'] = {
-    form = 'upstream-fix', why = Known.WHY_MISB_COORDS,
-    edits = { ['stdout.txt'] = concatHunks(
-        insertLines('[MISB]          Image Coordinate System         : ',
-            '[MISB]          GPS Latitude                    : 41 deg 8\' 37.84" N',
-            '[MISB]          GPS Longitude                   : 104 deg 48\' 20.15" W'),
-        insertLines('[MISB]          Target Width                    : 0',
-            '[MISB]          Frame Center Latitude           : 41 deg 8\' 17.91" N',
-            '[MISB]          Frame Center Longitude          : 104 deg 47\' 7.81" W'),
-        insertLines('[MISB]          Image Coordinate System         : ',
-            '[MISB]          GPS Latitude                    : 41 deg 8\' 37.42" N',
-            '[MISB]          GPS Longitude                   : 104 deg 48\' 20.37" W'),
-        insertLines('[MISB]          Target Width                    : 0',
-            '[MISB]          Frame Center Latitude           : 41 deg 8\' 17.91" N',
-            '[MISB]          Frame Center Longitude          : 104 deg 47\' 7.82" W'),
-        insertLines('[MISB]          Image Coordinate System         : ',
-            '[MISB]          GPS Latitude                    : 41 deg 8\' 36.99" N',
-            '[MISB]          GPS Longitude                   : 104 deg 48\' 20.60" W'),
-        insertLines('[MISB]          Target Width                    : 0',
-            '[MISB]          Frame Center Latitude           : 41 deg 8\' 17.91" N',
-            '[MISB]          Frame Center Longitude          : 104 deg 47\' 7.82" W'),
-        insertLines('[MISB]          Offset Corner Latitude 2        : -0.00474028748435926',
-            '[Composite]     GPS Position                    : 41 deg 8\' 37.84" N, 104 deg 48\' 20.15" W')) } }
+
+-- Photoshop.pm ProcessDocumentData declares its own $err inside the resource
+-- loop, which hides the one warned after the loop, so a resource running past
+-- the end of the document data ends it silently (doc/differences.md);
+-- lex_Photoshop_DocumentData.tif ends with such a resource.
+Known.WHY_PSD_DOCDATA = 'Photoshop.pm ProcessDocumentData hides its $err behind a loop-local one, so the ' ..
+    '"Truncated photoshop resource" warning is lost; the port warns as the code intends'
+local PSD_DOCDATA_HUNKS = {
+    ['read/default'] = { ref = { 'Layer Names                     : Ebene' },
+        test = { 'Layer Names                     : Ebene',
+                 'Warning                         : Truncated photoshop resource' } },
+    ['read/a-u-ee-G1'] = { ref = { '[System]        File Name                       : lex_Photoshop_DocumentData.tif' },
+        test = { '[ExifTool]      Warning                         : Truncated photoshop resource',
+                 '[System]        File Name                       : lex_Photoshop_DocumentData.tif' } },
+    ['read/psd-anno-j'] = { ref = { '  "System:FileName": "lex_Photoshop_DocumentData.tif",' },
+        test = { '  "ExifTool:Warning": "Truncated photoshop resource",',
+                 '  "System:FileName": "lex_Photoshop_DocumentData.tif",' } },
+    ['read/psd-anno-v3'] = { ref = { '  | | | |     010a: 07 00 00 00                                     [....]' },
+        test = { '  | | | |     010a: 07 00 00 00                                     [....]',
+                 '  | | Warning = Truncated photoshop resource' } },
+}
+for c, hunk in pairs(PSD_DOCDATA_HUNKS) do
+    Known.GOLDEN[c .. '/lex_Photoshop_DocumentData.tif'] = {
+        form = 'upstream-fix', why = Known.WHY_PSD_DOCDATA,
+        edits = { ['stdout.txt'] = { hunk } } }
+end
+
+-- FujiFilm.pm WriteRAF switches only FILE_TYPE, not PATH[0], to JPEG for the
+-- embedded JPEG, so WriteXMP sees the non-standard path RAF-APP1-XMP and with
+-- the default StrictXMP leaves the XMP alone (doc/differences.md). The port
+-- writes it as exiftool does with StrictXMP=0, without the warning: the file
+-- it writes in w-xmp-strict is byte for byte the one in w-xmp-strict-0, and
+-- every file written here is the one an exiftool with the fix writes.
+Known.WHY_RAF_XMP = 'FujiFilm.pm WriteRAF leaves PATH[0] at RAF for the embedded JPEG, so its XMP counts as ' ..
+    'non-standard and StrictXMP refuses (or warns about) the edit; the port switches the path as WriteX3F does'
+Known.GOLDEN['write/w-xmp-strict/FujiFilm.raf'] = {
+    form = 'upstream-fix', why = Known.WHY_RAF_XMP,
+    edits = {
+        ['stdout.txt'] = {
+            { ref = { '    0 image files updated',
+                      '    1 image files unchanged' },
+              test = { '    1 image files updated',
+                       '[XMP-dc]        Title                           : x' } } },
+        ['stderr.txt'] = {
+            { ref = { 'Warning: Not editing non-standard XMP at RAF-APP1-XMP - in/FujiFilm.raf' },
+              test = {} } },
+        ['stat.txt'] = {
+            { ref = { './in/FujiFilm.raf\t38452 fixed <mode>\tce69ade8c27d1f60' },
+              test = { './in/FujiFilm.raf\t41340 runtime <mode>\t158338bd84c607bf',
+                       './in/FujiFilm.raf_original\t38452 fixed <mode>\tce69ade8c27d1f60' } } } } }
+Known.GOLDEN['write/w-xmp-strict-0/FujiFilm.raf'] = {
+    form = 'upstream-fix', why = Known.WHY_RAF_XMP,
+    edits = { ['stderr.txt'] = {
+        { ref = { 'Warning: Editing non-standard XMP at RAF-APP1-XMP - in/FujiFilm.raf' },
+          test = {} } } } }
+
+-- w-Subject (-XMP:Subject, TEST_CLI_SCOPE=all) writes the RAFs that are
+-- written at all; the two whose write fails on another error lose only the
+-- warning
+local function rafWarnHunk(image, msg)
+    return { ref = { 'Warning: ' .. msg .. ' non-standard XMP at RAF-APP1-XMP - in/' .. image }, test = {} }
+end
+for image, st in pairs({
+    ['FujiFilm.raf'] = { './in/FujiFilm.raf\t38452 fixed <mode>\tce69ade8c27d1f60',
+                         './in/FujiFilm.raf\t41328 runtime <mode>\t9a622d8f9a33e8fd' },
+    ['lex_FujiFilm_MRAW.raf'] = { './in/lex_FujiFilm_MRAW.raf\t77188 fixed <mode>\t406f64e8b09c2584',
+                                  './in/lex_FujiFilm_MRAW.raf\t80064 runtime <mode>\t8269fbdf15a37ab4' },
+}) do
+    Known.GOLDEN['write/w-Subject/' .. image] = {
+        form = 'upstream-fix', why = Known.WHY_RAF_XMP,
+        edits = {
+            ['stdout.txt'] = {
+                { ref = { '    0 image files updated',
+                          '    1 image files unchanged' },
+                  test = { '    1 image files updated' } } },
+            ['stderr.txt'] = { rafWarnHunk(image, 'Not editing') },
+            ['stat.txt'] = {
+                { ref = { st[1] },
+                  test = { st[2], (st[1]:gsub('\t', '_original\t', 1)) } } } } }
+end
+for _, image in ipairs({ 'lex_FujiFilm_BadPtr.raf', 'lex_FujiFilm_PadJunk.raf' }) do
+    Known.GOLDEN['write/w-Subject/' .. image] = {
+        form = 'upstream-fix', why = Known.WHY_RAF_XMP,
+        edits = { ['stderr.txt'] = { rafWarnHunk(image, 'Not editing') } } }
+end
+
+-- Perl's `use warnings` on the undef $7 in the NoteDates ValueConv of
+-- Photoshop.pm (a successful time zone match resets the capture variables
+-- before `$7 =~ /^Z/`), shown by -v as a ValueConv warning.
+Known.WHY_PSD_NOTEDATES = 'Perl reads the variable name in "Use of uninitialized value $7" from its op ' ..
+    'tree; the facade warns as Perl does but sees only the value, not the variable name'
+for _, image in ipairs({ 'lex_Photoshop_Annotations.psd', 'lex_Photoshop_Annotations.psb' }) do
+    Known.GOLDEN['read/psd-anno-v3/' .. image] = { file = 'stdout.txt', form = 'unnamed',
+        lines = '^  Warning = ValueConv NoteDates: Use of uninitialized value %$7 in pattern match',
+        why = Known.WHY_PSD_NOTEDATES }
+end
 
 -- An over-long varint as the size of a FLIF chunk: FLIF.pm's GetVarInt
 -- returns undef, which Perl's `use warnings` reports wherever it is used
@@ -456,12 +482,49 @@ local function replayHunks(hunks, ref, test)
     return true
 end
 
+-- A stat file's hunks with the placeholder <mode> resolved: the permission
+-- number of a stat line is the platform's (644 -> 16 on POSIX, Windows'
+-- rw-rw-rw- -> 22), so an entry spells it <mode>, which stands for the one
+-- number the reference's lines matching the hunks' ref lines carry there.
+-- The hunks unchanged without a placeholder; nil if a ref line with one
+-- matches no reference line, or the matches disagree.
+local function resolveMode(hunks, ref)
+    local mode
+    for _, hunk in ipairs(hunks) do
+        for _, l in ipairs(hunk.ref) do
+            if l:find('<mode>', 1, true) then
+                local pat = '^' .. replacePlain(l:gsub('[%^%$%(%)%%%.%[%]%*%+%-%?]', '%%%0'),
+                                                '<mode>', '(%d+)') .. '$'
+                local found
+                for _, line in ipairs(ref) do
+                    found = line:match(pat)
+                    if found then break end
+                end
+                if found == nil or (mode ~= nil and found ~= mode) then return nil end
+                mode = found
+            end
+        end
+    end
+    if mode == nil then return hunks end
+    local out = {}
+    for i, hunk in ipairs(hunks) do
+        local h = { ref = {}, test = {} }
+        for _, side in ipairs({ 'ref', 'test' }) do
+            for j, l in ipairs(hunk[side]) do h[side][j] = replacePlain(l, '<mode>', mode) end
+        end
+        out[i] = h
+    end
+    return out
+end
+
 -- Form 'upstream-fix' (see the entry fields above): every differing file is
 -- one of `edits`, and each of those turns the reference into the test side.
 function Known.matchesUpstreamFix(r, k, o)
     if #r.diffs == 0 then return false end
     for _, f in ipairs(r.diffs) do
-        if k.edits[f] == nil then return false end
+        -- (Compare reports a differing stat file per work/ entry,
+        --  "stat.txt: work/<path> (...)"; the edits are for the file itself)
+        if k.edits[f:match('^(stat[%-a-z]*%.txt): work/') or f] == nil then return false end
     end
     for f, e in pairs(k.edits) do
         local refText = Util.readFile(o.refTree .. '/' .. r.dir .. '/' .. f)
@@ -475,9 +538,12 @@ function Known.matchesUpstreamFix(r, k, o)
             end
         -- (the hunks are recorded without the "\r" that ends every line of
         --  Perl's text-mode output on Windows; both sides lose it alike)
-        elseif not replayHunks(e, splitLines((refText:gsub('\r\n', '\n'))),
-                               splitLines((testText:gsub('\r\n', '\n')))) then
-            return false
+        else
+            local ref = splitLines((refText:gsub('\r\n', '\n')))
+            local hunks = f:find('^stat[%-a-z]*%.txt$') and resolveMode(e, ref) or e
+            if hunks == nil or not replayHunks(hunks, ref, splitLines((testText:gsub('\r\n', '\n')))) then
+                return false
+            end
         end
     end
     return true
@@ -568,8 +634,12 @@ function Known.matches(r, k, o)
         for i = 1, #ref do
             if ref[i] ~= test[i] then
                 if not ref[i]:find(k.lines) then return false end
-                local unnamed = ref[i]:gsub('Use of uninitialized value %$[_A-Za-z][_A-Za-z0-9]* in ',
-                                            'Use of uninitialized value in ', 1)
+                -- (a variable name, or a capture variable such as $7)
+                local unnamed, n = ref[i]:gsub('Use of uninitialized value %$[_A-Za-z][_A-Za-z0-9]* in ',
+                                               'Use of uninitialized value in ', 1)
+                if n == 0 then
+                    unnamed = ref[i]:gsub('Use of uninitialized value %$%d+ in ', 'Use of uninitialized value in ', 1)
+                end
                 if unnamed ~= test[i] then return false end
                 any = true
             end

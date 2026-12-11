@@ -43,6 +43,7 @@ from invented data.
 | `lex_ExifTool_NRW.nrw` | from `Nikon.nef`: raw `Compression` 34713 -> 1 (offset 1208) | NRW-to-NEF correction at the end of `DoProcessTIFF` | golden |
 | `lex_FlashPix_Vignette.vnt` | by hand (see below) | Scene7 Vignette branch of `FlashPix.ProcessContents`, `GetFileType('VNT', 1)` | golden, `test_filedescription` |
 | `lex_JSON_ON1.json` | by hand: two `settings<GUID>Metadata...` keys, two `c2pa` keys | ON1 branch of `JSON.FoundTag` (file type ONP), C2PA name fix | golden |
+| `lex_JSON_StructConv.json` | by hand: a structure (field `0` naming a tag, field `1` a nested structure) as `adjustmentsSettingsStatisticsLightMap`, which has a ValueConv | `ExifTool.GetValue`: a hash value of a non-Composite tag is not taken for Require'd tag keys; `XMP.DecodeBase64` of a reference | golden (`struct-conv`) |
 | `lex_Sony_SR2Private.arw` | by hand (see below) | `Sony.ProcessSR2` with encrypted `SR2SubIFD`, `IDC_IFD`/`IDC2_IFD`, `SonyIDC.ExtractPreviews`, `MinoltaRaw.ProcessMRW` from memory | golden |
 | `lex_Sony_A100.arw` | by hand (see below) | DSLR-A100 layout: `Sony.SetARW` (`A100DataOffset`), MRW block via `Sony.ProcessSR2`, A100 RIF entries, `Sony.FinishARW` when writing | golden |
 | `lex_DPX_AspectRatio.dpx` | from `DPX.dpx`: AspectRatio (offset 1628) set to 1920/1080 | `AspectRatio` PrintConv via `Rationalize` | golden |
@@ -141,6 +142,10 @@ then every other `@fileTypes` entry after its `%magicNumber` test.
 | `lex_OpenEXR_ExifXMP.exr` | from `OpenEXR.exr`: seven attributes added (`exif`, `xmp`, `tiles`, `multiView`, opaque, odd names) | EXIF/XMP subdirectories, tiledesc/stringvector, unknown types and names in `OpenEXR.ProcessEXR` | golden |
 | `lex_OpenEXR_Multipart.exr` | from `OpenEXR.exr`: multipart flag, a second header | multipart branch of `OpenEXR.ProcessEXR` (`-ee`) | golden |
 | `lex_M2TS_DashcamGPS.ts` | by hand (see below) | every type -1 dashcam branch of `M2TS.ParsePID`, `-ee3` PID scan, end-of-file order | golden |
+| `lex_MISB_LocalSets.ts` | by a one-off script (see below) | the MISB local sets of `MISB.pm`: UAS Datalink with VMTI, SAR, Range Image, Georegistration, Composite Imaging, Segment and Amend sets; Metric Geopositioning; Security; `GetFloat16`, `ReadBEROID` (tag IDs and values), the 'n/a' error values and float sizes of `ProcessKLV`; unknown keys with and without a local set and a truncated record in `ParseMISB` | golden (`misb-*`) |
+| `lex_Photoshop_Annotations.psd` | by a one-off script (see below) | the global tagged blocks of `Photoshop.ProcessLayersAndMask` (a skipped, padded block before `Anno`), `ProcessAnnotations` (text notes in UTF-16 with a surrogate pair and in Latin, a sound note, an unknown type, a text length past the record, a truncated last note; PDF dates with and without a time zone), `ReadResource` | golden (`psd-anno-*`) |
+| `lex_Photoshop_Annotations.psb` | the same as a PSB (see below) | the 8-byte sizes of `Photoshop.ReadResource`: an `8B64` block in the layer records, a PSB-only `FMsk` global block | golden (`psd-anno-*`) |
+| `lex_Photoshop_DocumentData.tif` | by a one-off script (see below) | `Photoshop.ProcessDocumentData` with little-endian `MIB8` resources (an unknown one, `Layr` with one layer through `ProcessLayers`) and a last resource whose size runs past the end of the data | golden (`psd-anno-*`) |
 | `lex_MakerNotes_BadOffsets.jpg` | from `Olympus.jpg`: out-of-entry value offsets of the maker note IFD +7 | offset analysis and `-fixBase` override of `MakerNotes.FixBase` | golden |
 | `lex_MakerNotes_CanonFooter.jpg` | from `Canon1DmkIII.jpg`: maker note value offsets and footer offset -4 | Canon footer branch of `MakerNotes.FixBase` | golden |
 | `lex_MakerNotes_EntryBased.jpg` | from `Olympus.jpg`: value offsets rewritten relative to their entry | entry-based branch of `MakerNotes.FixBase` | golden |
@@ -158,6 +163,50 @@ forum11320 layout, DOD LS600W and finally `JUNK`; PID 0x01e4 three `$GPRMC`
 sentences (one with undecryptable degrees, one with day 32); 0x0e1b
 `$GSENSORD`; 0x0e1a a `LIGOGPSINFO` record. The records are the upstream
 comment samples or invented values in the documented layouts.
+
+### `lex_MISB_LocalSets.ts`
+
+The PAT and PMT packets of `MISB.ts` (PID 0x01f1, stream type 0x06 with a
+`KLVA` descriptor), then seven start packets on PID 0x01f1, each a PES
+`00 00 01 bd` with one KLV payload after a stuffing adaptation field: three
+UAS Datalink sets (GPS date/time, coordinates, the error values 0x8000 and
+0x80000000 of a scaled int16s/int32s, a VMTI and a SAR set, tag 200 as a
+two-byte BER-OID; Range Image with BER-OID and float16/float/double values,
+Georegistration, Composite Imaging; MissionID/GPSTrack beside a Segment and
+an Amend set), a Metric Geopositioning set (float16 subnormal, Inf, NaN, -0
+and -2.5, IMAPB, BER-OID, a one-byte "float"), a Security set under the
+lower-case key followed by an unknown key with byte 4 = 0x02 (a local set)
+and one with 0x01 (a plain value), a Security set whose length claims 32
+bytes where 11 follow, and an empty PES. All values are invented.
+
+### `lex_Photoshop_Annotations.psd`, `lex_Photoshop_Annotations.psb`
+
+Big-endian PSD, 8x8 RGB, no colour mode data or image resources, raw image
+data. The layer info holds one layer (rectangle 0 0 8 8, no channels,
+`norm`, name `Ebene 1`, blocks `luni` and `lyid` = 42), then a global layer
+mask of 16 zero bytes and two global tagged blocks: `Patt` (5 bytes, padded
+to 8) and `Anno`. The `Anno` block (version 2.1) claims six notes:
+
+| Note | Type | Icon rectangle | Author | Date | Text |
+|---|---|---|---|---|---|
+| 1 | `txtA` | 10 20 40 60 | `Jürgen` (Latin) | `D:20261211093000+01'00'` | UTF-16BE with BOM: `Hallo\rWelt` U+1F600 U+20AC |
+| 2 | `sndA` | -5 -10 15 30 | `Phil` | `D:20250101120000Z` | none (`sndM` data) |
+| 3 | `txtA` | 0 0 8 8 | empty | `D:20240229235959` | Latin `Grüße\rzweite Zeile`, length field 100 (past the record) |
+| 4 | `abcd` | 1 2 3 4 | `x` | `nonsense` | no data |
+| 5 | `txtA` | 0 0 1 1 | `late` | `D:20230102030405-05'30'` | `fourth text` |
+| 6 | `txtA` | | | | size 500, past the end of the block |
+
+The PSB variant (version 2) has 8-byte section lengths, its `lyid` block
+under the signature `8B64` with an 8-byte size, and a global `FMsk` block
+(3 bytes, 8-byte size in a PSB) between `Patt` and `Anno`.
+
+### `lex_Photoshop_DocumentData.tif`
+
+Little-endian TIFF, a 1x1 8-bit gray strip and `ImageSourceData` (0x935c):
+`Adobe Photoshop Document Data Block\0`, then resources with the signature
+`MIB8` and byte-reversed tags and little-endian sizes: `Patt` (6 bytes,
+padded to 8), `Layr` (one layer: rectangle 0 0 1 1, no channels, name
+`Ebene`, a `lyid` block = 7) and `Txt2` claiming 1000 bytes where 4 follow.
 
 ### `lex_PNG_LargeICC.png`
 
@@ -334,9 +383,11 @@ is a hand-built 1x1 8-bit TIFF whose strip byte ends the data at offset 111.
 | `lex_ExifTool_EmptyExif.jpg` | `Canon.jpg` with APP1 `Exif\0\0` only | "Multiple APP1 EXIF records" | golden |
 | `lex_ExifTool_NoGPS.cr3` | `exiftool -gps:all= CanonRaw.cr3` | CR3 without the GPS box | golden |
 | `lex_Photoshop_DigestMeSa.tif` | by hand: 4x4 8-bit gray TIFF, IFD0 IPTC-NAA (int32u, 24 bytes) and PhotoshopSettings (format int8u) holding an 8BIM IPTCDigest that matches, then a `MeSa` resource 0x1f40 | `WritePhotoshop.WritePhotoshop` meeting a non-8BIM resource after the IPTCDigest it rewrites; `-IPTCDigest=new` over the padded IPTC-NAA in `WriteIPTC.WriteIPTC` | golden (`stay/s-iptcdigest`) |
+| `lex_Exif_C2PA.tif` | by hand: 1x1 big-endian TIFF with a JUMBF tag 0xcd41 (a `c2pa` superbox holding a `json` box) | C2PA JUMBF in a TIFF kept when another tag is written (`ProcessJpeg2000Box` while writing from a buffer), deleted with `-JUMBF:all=` | golden (`w-tiff-c2pa*`) |
 | `lex_Exif_BadFirstFormat.tif` | `ExifTool.tif` with the format of the first IFD0 entry set to 0x33 | "First entry for IFD0 has an invalid format" in `Exif.ProcessExif` | golden (`bounds-v3`) |
 | `lex_WriteExif_SamplesPerPixel.tif` | from `ExifTool.tif` by a one-off script: BitsPerSample removed, SamplesPerPixel 2000 | "Invalid SamplesPerPixel" in `WriteExif.ValidateImageData` (validation and writing) | golden (`validate-fx`) |
 | `lex_WriteExif_SonyARW.arw` | from `Nikon.nef` by a one-off script: Make `SONY`, the second SubIFD's Compression 32767 | Sony RAW written with the ExifIFD before the SubIFDs in `WriteExif.WriteExif` | golden (`w-arw-order`) |
+| `lex_Hasselblad_Write.3fr` | from `GeoTiff.tif`, renamed | a TIFF-based 3FR is written (`%noWriteFile` no longer lists 3FR) | golden (`w-3fr`) |
 | `lex_WriteExif_LargeThumb.jpg` | from `Writer.jpg` by a one-off script: a COM segment of 65533 bytes (`LexiTest thumbnail filler. ` repeated) after SOI | an image too large for one APP1 segment: multi-segment EXIF for a new `ThumbnailImage` (and its refusals: `NoMultiExif`, a CIFF APP0 that cannot be split), a maker-note `PreviewImage` moved out of the EXIF segment into a trailer | golden (`w-thumb-multiseg`, `w-thumb-nomulti`, `w-preview-large`) |
 | `lex_PostScript_DOSTIFF.eps` | by hand: DOS EPS header, 86 bytes PostScript, small TIFF preview | EPS with TIFF preview | golden |
 
@@ -390,14 +441,16 @@ is a hand-built 1x1 8-bit TIFF whose strip byte ends the data at offset 111.
 | `lex_Canon_AFTrackingR10.jpg` | the same for an EOS R10: 64-byte records with the raw centre only (one out of range) | `Canon.AFTrackingHistory128` layout 2 | golden (`canon-nikon-*`) |
 | `lex_Canon_FirmInfo5DmkIII.jpg` | the same for an EOS 5D Mark III: CameraInfo of pseudo-random bytes without digits, firmware string at 0x242 | `Canon.FindFirmVer` with a lookup (CanonFirm 4 for the Hooks of CameraInfo5DmkIII) | golden (`canon-nikon-*`) |
 | `lex_Canon_FirmInfoUnknown.jpg` | the same for an EOS-1D X, firmware string at 0x290 | `Canon.FindFirmVer`: offset not in the lookup, warning, CanonFirm 0 | golden (`canon-nikon-*`) |
-| `lex_DJI_Protobuf.mp4` | by a one-off script: MP4 with one `djmd` timed-metadata track, nine samples of the protocols `dvtm_ac204`, `dvtm_ac203`, `dvtm_NEO2`, `dvtm_ac206`, `dvtm_Lito_X1`, `dvtm_wm260`, `dvtm_pm320`, `dvtm_Air3s` (GPS in degrees and radians, a LEN record for an `unsigned` tag) and a truncated one | `DJI.Protobuf` incl. the tags re-used for similar protocols and the `CoordUnits` conditions; `Protobuf.ProcessProtobuf` (protobuf-only formats, numbered sub-tables, unknown-tag prefix, truncation warning) | golden (`dji-*`) |
+| `lex_DJI_Protobuf.mp4` | by a one-off script: MP4 with one `djmd` timed-metadata track, nine samples of the protocols `dvtm_ac204`, `dvtm_ac203`, `dvtm_NEO2`, `dvtm_ac206` (with the Action 6 tags IMUSamplingRate, SensorFrameRate, ColorMode, Barometer, FocalLength and FNumber), `dvtm_Lito_X1`, `dvtm_wm260`, `dvtm_pm320`, `dvtm_Air3s` (GPS in degrees and radians, a LEN record for an `unsigned` tag) and a truncated one | `DJI.Protobuf` incl. the tags re-used for similar protocols and the `CoordUnits` conditions; `Protobuf.ProcessProtobuf` (protobuf-only formats, numbered sub-tables, unknown-tag prefix, truncation warning) | golden (`dji-*`) |
 | `lex_Garmin_DevFields.fit` | by a one-off script: FIT file with two developer data IDs that both define a field `speed`, float32/float64/uint64 developer fields holding the invalid value in turn, and the new Split, SplitSummary, CoursePoint, SensorSettings and GPSEvent fields | developer-field names made unique and the NaN/invalid-value test in `Garmin.ProcessFIT` | golden (`garmin-*`) |
 | `lex_XMP_ExifEX31.xmp` | by hand: the Exif 3.1 `exifEX` properties (structures `LearningOptOutIn`, `DevelopmentType`) and a `dc:title` with malformed UTF-8 (lone bytes, an overlong and a surrogate sequence, a truncated character at the end) | `XMP.exifEX`; `XMP.FixUTF8` in the JSON/XML output and when writing | golden (`xmp-exifex-*`, `w-xmp-fixutf8`) |
 | `lex_QuickTime_StereoXiaomi.heic` | by a one-off script: HEIC with a 16-byte `ftyp` `mif3`/`heic`, two `hvc1` items grouped by a `grpl` `ster` box, and an `Exif` item in the Android/Xiaomi layout (header length 10, then JPEG APP1 Exif and an APP2 `XMTH` preview) | `ftyp` CompatibleBrand in place of MinorVersion, file type MIF3; `QuickTime.GroupsList`/`StereoImage`; `XiaomiMess` in `QuickTime.HandleItemInfo` (`ProcessJPEG` on the item) | golden (`qt-new-*`) |
 | `lex_QuickTime_VideoExt.mp4` | by a one-off script: MP4 with three top-level `skip` atoms (QuickTime atoms `ver `/`tima`, RIFF chunks after 32 bytes, 12 bytes + JPEG), an `hvc1` sample description with `vexu` (`eyes` with `stri`, a `cams` written as a full box, `cmfy`; `proj` with `prji`) and `hfov` followed by 4 spare bytes, track Keys `camera.lens_irisfnumber`, movie Keys `spatial.*`, ItemList `cust`, and an empty `free` and `wide` atom before `mdat` | `QuickTime.SkipInfo` (big- and little-endian), the `skip` list order; `vexu`/`eyes`/`cams`/`cmfy`/`prji`/`hfov`; the "fullbox found" fix-up and the end-4 child search of `ProcessHybrid`; empty atoms under FastScan on a pipe | golden (`qt-new-*`, `s-stdin-qt-fast`) |
 | `lex_QuickTime_LigoGPS116.mp4` | by a one-off script: MP4 with a `text` track whose `stsz` claims 200000001 samples, and an unreferenced 32 kB `freeGPS ` block in `mdat` with `LIGOGPSINFO` at offset 116 holding two plain-text records | sample-count limit in `QuickTimeStream.ParseTag`; the offset-116 LIGOGPSINFO branch of `ProcessFreeGPS` (scan of the media data) | golden (`qt-new-*`) |
 | `lex_QuickTime_InstX6.mp4` | from `lex_WriteQuickTime_InstBox.mp4`: 4 bytes inserted before the Insta360 trailer inside the `inst` box, as Insta360 X6 files have it | `inst` box ending at the trailer end in `QuickTime.ProcessMOV` (no trailer warning) | golden (`qt-new-*`) |
-| `lex_QuickTime_SkipPreview.mov` | by hand: `ftyp`, a `skip` atom of 8 bytes, a 4-byte length and a small JPEG (the DuDuBell M1 layout), `mdat` | `PreviewImage` entry of the `skip` conditional list in `QuickTime.Main`, checked before `Skip` (known deviation, doc/differences.md) | golden |
+| `lex_QuickTime_SkipPreview.mov` | by hand: `ftyp`, a `skip` atom of 8 bytes, a 4-byte length and a small JPEG (the DuDuBell M1 layout), `mdat` | `PreviewImage` entry of the `skip` conditional list in `QuickTime.Main`, checked before `LigoGPSInfo` and `Skip` | golden |
+| `lex_QuickTime_BadGrpl.avif` | from `QuickTime.avif`: the 28-byte `altr` box in `grpl` replaced by a 16-byte `altr` box (group ID 4, no entity count) and a 12-byte `free` box | an entity group too short for its group ID: `WriteQuickTime.GroupIDs` fails, "Invalid entity group box" when an EXIF or XMP item is added; reads without a warning | golden (`qt-avif-v2`, `w-qt-grpl`) |
+| `lex_QuickTime_IlocV1.avif` | from `QuickTime.avif` by a one-off script: `iloc` rebuilt as version 1 with a length size of 0, item 3 with two extents (the offsets moved by the 2 bytes `meta` shrinks) | extent indices in the item verbose lines and the stop after the first extent when the length size is 0 in `QuickTime.ParseItemLocation`; adding EXIF/XMP items to such a file | golden (`qt-avif-v2`, `w-qt-grpl`) |
 | `lex_Exif_NRWFromNEF.nef` | from `Nikon.nef`: IFD0 `Compression` set to 6, its `StripOffsets`/`StripByteCounts` turned into `ThumbnailOffset`/`ThumbnailLength` | the NRW recognition in the `ThumbnailOffset` condition of `Exif.Main` (`OverrideFileType` with the MIME type of the type table) | golden (`override-sigma-v3`) |
 | `lex_MakerNotes_SigmaVerNL.jpg` | from `Sigma.jpg`: the maker note's byte after `SIGMA\0\0\0` set to 0x0a, the version byte to 3 | `MakerNoteSigmaVer` with a newline byte before the version (`/s` in the Sigma condition of `MakerNotes`) | golden (`override-sigma-v3`), `test_sigma` |
 | `lex_WriteQuickTime_SefdOrder.heic` | from `lex_WriteQuickTime_MotionPhoto.heic`: the `mpvd` box replaced by a `free` box of the same size, and a `sefd` box (Samsung SEFT trailer with one `Image_UTC_Data` block) and the `mpvd` box appended after the media data, in that order | WriteLast boxes written in WriteLast order (`mpvd` 1 before `sefd` 2) in `QuickTime.WriteQuickTime` | golden (`w-qt-lastorder`) |
@@ -444,6 +497,7 @@ is a hand-built 1x1 8-bit TIFF whose strip byte ends the data at offset 111.
 | `lex_M2TS_Sync47.mts` | from `M2TS.mts`: its 7 packets three times, with timecodes whose fourth byte is 0x47 in the first four packets | the sync-byte check of `M2TS.ProcessM2TS` (timecode length) | golden (`m2ts-sync-v3`) |
 | `lex_M2TS_MidPacket.mts` | the same packets with plain timecodes, the first 5 bytes (timecode and sync byte) cut off | "File doesn't begin with the start of a packet" | golden (`m2ts-sync-v3`) |
 | `lex_M2TS_Garbage.m2t` | the same packets without timecodes after 100 bytes of zeros with a 0x47 at offset 5, and one 188 bytes later in the first packet's stuffing | the sync-byte search trying every 0x47 of the first 192 bytes | golden (`m2ts-sync-v3`) |
+| `lex_M2TS_LateHeader.ts` | by hand: PAT, PMT with an MPEG-2 video and an MPEG-1 audio stream; for each, a PES without a frame header, then one starting with the sequence/frame header, then another without | `M2TS.ParsePID` asking for more of a stream when `MPEG.ParseMPEGAudioVideo`/`ParseMPEGAudio` find no header | golden (`m2ts-late-v3`) |
 | `lex_PDF_XrefLax.pdf` | `PDF.pdf` with the second xref entry written `9 0 n` and padded with spaces (short numbers, more than one space) | the lax xref entry format in `PDF.ReadPDF` | golden |
 | `lex_PDF_XrefJunk.pdf` | `PDF.pdf` with an `X` right after the second xref entry's `n` | "Invalid xref table" in `PDF.ReadPDF` | golden |
 | `lex_Pentax_ImageToneGRIV.jpg` | `Pentax.jpg` with ImageTone written as 33024 by exiftool (`-n -Pentax:ImageTone=33024`) | ImageTone 33024 of the GR IV Monochrome (known deviation, doc/differences.md) | golden (`pentax-imagetone`) |

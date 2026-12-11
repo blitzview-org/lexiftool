@@ -522,9 +522,9 @@ function SigmaRaw.WriteX3F(et, dirInfo)
                         RAF     = require('lexiftool.RandomAccess'):new(img),
                         OutFile = { value = newData },
                     }
-                    et.FILE_TYPE = 'JPEG'
+                    et.FILE_TYPE = 'JPEG'; et.PATH[1] = 'JPEG'
                     local success = et:WriteJPEG(jpegInfo)
-                    et.FILE_TYPE = 'X3F'
+                    et.FILE_TYPE = 'X3F'; et.PATH[1] = 'X3F'
                     ExifTool.SetByteOrder('II')
                     if not (perlTruthy(success) and perlTruthy(newData)) then
                         return 'Error writing X3F JpgFromRaw'

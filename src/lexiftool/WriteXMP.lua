@@ -49,8 +49,10 @@ local XMP = require('lexiftool.XMP')    -- (upstream `package Image::ExifTool::X
 local WriteXMP = {}
 
 -- (upstream `use vars qw(%specialStruct %dateTimeInfo %stdXlatNS)`: package
---  variables of XMP.pm, read here under their short names, like %nsURI)
+--  variables of XMP.pm, read here under their short names, like %nsURI and
+--  %stdPath, which the shared package makes visible without a `use vars`)
 local specialStruct = XMP.specialStruct
+local stdPath = XMP.stdPath
 local stdXlatNS = XMP.stdXlatNS
 local nsURI = XMP.nsURI
 local EscapeXML, UnescapeXML = XMP.EscapeXML, XMP.UnescapeXML
@@ -894,6 +896,18 @@ function WriteXMP.WriteXMP(et, dirInfo, tagTablePtr)
     for k, v in pairs(et.OPTIONS.Compact or { }) do compact[k] = v end
     local dirLen = dirInfo.DirLen
     if dirLen == nil and dataPt then dirLen = length(dataPt) end
+
+    -- avoid writing XMP in non-standard location when StrictXMP option is set
+    if stdPath[et.FILE_TYPE] then
+        local path = join('-', et.PATH)
+        if path ~= stdPath[et.FILE_TYPE] then
+            if truthy(et.OPTIONS.StrictXMP) then
+                et:Warn('Not editing non-standard XMP at ' .. path)
+                return nil
+            end
+            et:Warn('Editing non-standard XMP at ' .. path)
+        end
+    end
 --
 -- extract existing XMP information into %capture hash
 --
@@ -1007,7 +1021,7 @@ function WriteXMP.WriteXMP(et, dirInfo, tagTablePtr)
     end
     if delGroupXMP then
         local del = et.DEL_GROUP
-        for _, path in ipairs(perl.keys(capture)) do
+        for _, path in ipairs(perl.keys(capture)) do   -- (property path)
             local propList = split('/', path) -- get property list
             local tag, ns = GetXMPTagID(propList)
             -- translate namespace if necessary

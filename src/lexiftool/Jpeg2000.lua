@@ -16,7 +16,9 @@
 --               compressed EXIF/XMP in JXL); a J2C codestream is not
 --               writable ("Writing of J2C files is not yet supported"),
 --               GeoJP2 and the other read-only uuid boxes are copied with
---               upstream's "Not editing" warning, and JUMBF is not written.
+--               upstream's "Not editing" warning, and JUMBF is not edited
+--               (a JUMBF directory in another file type, such as C2PA in
+--               a TIFF, is rewritten from its buffer and so kept).
 --               Deviations forced by Lua:
 --               - Subdirectory Start expressions and Conditions are Lua
 --                 functions; a Start function gets ($et, $dataPt,
@@ -1110,13 +1112,18 @@ function ProcessJpeg2000Box(et, dirInfo, tagTablePtr)
     local err, outBuff, verbose, doColour, hash, raf
 
     if dataPt then
-        -- save C2PA JUMBF as a block if requested
-        if dirName == 'JUMBF' and et.REQ_TAG_LOOKUP and et.REQ_TAG_LOOKUP.jumbf and not dirInfo.NoBlockSave then
-            if perlTruthy(dirStart) or dirLen ~= length(dataPt) then
-                local dat = substr(dataPt, dirStart, dirLen)
-                et:FoundTag('JUMBF', dat)
-            else
-                et:FoundTag('JUMBF', dataPt)
+        if perlTruthy(et.IsWriting) then
+            -- hack necessary to write Jpeg2000 directory in other file types (eg. C2PA in TIFF)
+            outfile = outfile or 1
+        else
+            -- save C2PA JUMBF as a block if requested
+            if dirName == 'JUMBF' and et.REQ_TAG_LOOKUP and et.REQ_TAG_LOOKUP.jumbf and not dirInfo.NoBlockSave then
+                if perlTruthy(dirStart) or dirLen ~= length(dataPt) then
+                    local dat = substr(dataPt, dirStart, dirLen)
+                    et:FoundTag('JUMBF', dat)
+                else
+                    et:FoundTag('JUMBF', dataPt)
+                end
             end
         end
     else

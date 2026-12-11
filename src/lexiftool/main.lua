@@ -73,7 +73,7 @@
 -- (the script's own file scope, see the Port notes)
 local _ENV = setmetatable({}, { __index = _G }) -- luacheck: ignore 211/_ENV
 
-local version = '13.65'
+local version = '13.68'
 
 -- ($^W = 1 -- enable global warnings: Lua has no counterpart)
 

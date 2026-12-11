@@ -4012,6 +4012,13 @@ function perl.filetest(op, path)
     -- (another handle object -- Perl's tied or in-memory handles -- has no
     --  file behind it)
     if type(path) ~= 'string' then return false end
+    -- (-l is an lstat test: it must not stat the link's target first, or a
+    --  dangling symlink would read as absent)
+    if op == 'l' then
+        return require('lfs').symlinkattributes(path, 'mode') == 'link'
+    end
+    -- (the others stat the target of a link: sys.stat follows it on
+    --  Windows too, where the CRT's _stat64 would report the link itself)
     local attr = perl.stat(path)
     if not attr then return false end
     if op == 'e' then return true end
@@ -4027,9 +4034,6 @@ function perl.filetest(op, path)
         return true
     end
     if op == 's' then return attr.size > 0 and attr.size or false end
-    if op == 'l' then
-        return require('lfs').symlinkattributes(path, 'mode') == 'link'
-    end
     error('perl.filetest: unsupported operator -' .. tostring(op))
 end
 

@@ -162,19 +162,26 @@ local havePerl = os.execute('perl -e 1 2>/dev/null') and readFile(REPO_DIR .. '/
 -- exact text exiftool prints, and what lexiftool prints instead
 -- (an entry is a text pair, or a function of the whole output)
 local UPSTREAM_FIXES = {
-    -- Pentax ImageTone: 33024 is listed four times, the last ('Custom 3') wins
-    { "<key id='33024'>\n    <val lang='en'>Custom 3</val>",
-      "<key id='33024'>\n    <val lang='en'>Standard</val>" },
-    -- QuickTime skip: PreviewImage comes after the unconditional Skip
+    -- MISB %timeInfo: every time stamp shares one Groups hash, which -listx
+    -- fills from the Composite Imaging table asked first (g1='CompImage');
+    -- lexiftool lists each with its own table's group
     function(s)
-        local a = s:find(" <tag id='skip' name='Skip' index='4'", 1, true)
-        local b = s:find(" <tag id='skip' name='PreviewImage' index='5'", 1, true)
-        local c = b and s:find(' </tag>\n', b, true)
-        if not (a and b and c and a < b) then return s end
-        c = c + #' </tag>\n'
-        local skip, prev = s:sub(a, b - 1), s:sub(b, c - 1)
-        return s:sub(1, a - 1) .. prev:gsub("index='5'", "index='4'", 1) ..
-               skip:gsub("index='4'", "index='5'", 1) .. s:sub(c)
+        for _, tag in ipairs({
+            "<tag id='1' name='RangeImagePrecisionTimeStamp'",
+            "<tag id='131' name='TakeOffTime'",
+            "<tag id='2' name='GPSDateTime'",
+            "<tag id='2' name='PrecisionTimeStamp'",
+            "<tag id='23' name='RefFramePrecisionTimeStamp'",
+            "<tag id='43' name='GeoposPrecisionTimeStamp'",
+            "<tag id='72' name='EventStartTime'",
+        }) do
+            local line = ' ' .. tag .. " type='int64u' writable='false' g1='CompImage' g2='Time'>"
+            local i, j = s:find(line, 1, true)
+            if i then
+                s = s:sub(1, i - 1) .. (line:gsub(" g1='CompImage'", '')) .. s:sub(j + 1)
+            end
+        end
+        return s
     end,
 }
 local function fixUpstream(s)

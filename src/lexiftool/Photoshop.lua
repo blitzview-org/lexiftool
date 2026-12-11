@@ -30,6 +30,10 @@
 --               The %thumbnailInfo/%unicodeString spreads are helper calls in
 --               front of the entry, as in MacOS.lua.  ConvertPascalString
 --               decodes with the CharsetPhotoshop option as upstream.
+--               ReadResource returns the new file position as a fourth value
+--               where Perl updates the caller's $pos through a reference.
+--               ProcessDocumentData warns the errors that upstream's inner
+--               `my $err` hides (doc/differences.md).
 --------------------------------------------------------------------------------
 
 local ExifTool = require('lexiftool')
@@ -40,6 +44,8 @@ local carray = require('carray')
 local isMatch = perl.isMatch
 local findAll = perl.findAll
 local subst = perl.subst
+local substN = perl.substN
+local tr = perl.tr
 local split = perl.split
 local join = perl.join
 local lc = perl.lc
@@ -54,15 +60,15 @@ local Get8u = ExifTool.Get8u
 local Get16u = ExifTool.Get16u
 local Get16s = ExifTool.Get16s
 local Get32u = ExifTool.Get32u
+local Get32s = ExifTool.Get32s
 local Get64u = ExifTool.Get64u
 local SetByteOrder = ExifTool.SetByteOrder
-local GetByteOrder = ExifTool.GetByteOrder
 local GetTagTable = ExifTool.GetTagTable
 
 local Photoshop = {}
 
 -- (upstream's predeclarations; the subs below assign to them)
-local ProcessPhotoshop, WritePhotoshop, ProcessLayers, ProcessChannelOptions
+local ProcessPhotoshop, WritePhotoshop, ProcessLayers, ProcessChannelOptions, ProcessAnnotations
 
 -- (WritePhotoshop and SetResourceName are the subs of WritePhotoshop.pl, which
 --  upstream AUTOLOADs -- DoAutoLoad loads it on the first call.  Here both are
@@ -754,6 +760,49 @@ Photoshop.Layers = {
     },
 }
 
+-- Photoshop Notes annotations
+Photoshop.Annotations = {
+    PROCESS_PROC = function(...) return ProcessAnnotations(...) end,
+    GROUPS = { [2] = 'Image' },
+    NOTES = [[
+        Notes created with the Photoshop Notes tool are stored in an 'Anno' tagged
+        block in the global tagged-block area at the end of the layer and mask
+        information section of PSD/PSB files.  The structure is documented in the
+        "Annotations" section of the Photoshop file format spec, but the block lives
+        in the layer and mask section (not in the image resource blocks where
+        metadata is usually found), so it's easily overlooked.
+    ]],
+    NoteCount   = { },
+    NoteTypes   = { List = 1 },
+    NoteAuthors = { List = 1 },
+    NoteDates = {
+        List = 1,
+        Groups = { [2] = 'Time' },
+        Notes = 'PDF-format date/time',
+        -- accept the +HH'MM' / -HH'MM' / Z / no-timezone forms of a PDF date
+        ValueConv = function(_self, val)
+            local isD, y, mo, d, h, mi, s, rest = isMatch(val, [[^D:(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)(.*)]])
+            if not isD then return val end
+            local date = y .. ':' .. mo .. ':' .. d .. ' ' .. h .. ':' .. mi .. ':' .. s
+            local isTZ, tzh, tzm = isMatch(rest, [[^([-+]\d\d)'(\d\d)']])
+            -- (a successful match resets the capture variables: Perl's $7 is
+            --  undef from here on, and the next match warns about it)
+            if isTZ then date = date .. tzh .. ':' .. tzm; rest = nil end
+            if isMatch(rest, '^Z') then date = date .. 'Z' end
+            return date
+        end,
+        PrintConv = function(self, val) return self:ConvertDateTime(val) end,
+    },
+    NoteRectangles = {
+        List = 1,
+        Notes = [[
+            icon rectangle for each note: top left bottom right.  Values are signed;
+            notes placed outside the canvas have negative coordinates
+        ]],
+    },
+    NoteTexts = { List = 1 },
+}
+
 -- tags extracted from ImageSourceData found in TIFF images (ref PH)
 Photoshop.DocumentData = {
     PROCESS_PROC = function(...) return Photoshop.ProcessDocumentData(...) end,
@@ -818,6 +867,107 @@ function Photoshop.ConvertPascalString(et, inStr)
 end
 
 --------------------------------------------------------------------------------
+-- Process Photoshop Notes annotations from an 'Anno' tagged block
+-- Inputs: 0) ExifTool ref, 1) dirInfo ref, 2) tag table ref
+-- Returns: 1 on success
+function ProcessAnnotations(et, dirInfo, tagTablePtr)
+    local dataPt = dirInfo.DataPt
+    local dirLen = length(dataPt)
+    if dirLen < 8 then return 0 end
+    if not (Get16u(dataPt, 0) == 2 and Get16u(dataPt, 2) == 1) then return 0 end
+    local num = Get32u(dataPt, 4)
+    et:VerboseDir('Annotations', num, dirLen)
+    et:HandleTag(tagTablePtr, 'NoteCount', num)
+    local charset = et:Options('CharsetPhotoshop') or 'Latin'
+    local pos = 8
+    for _ = 0, num - 1 do
+        if pos + 54 > dirLen then break end
+        local size = Get32u(dataPt, pos)
+        if size < 54 or pos + size > dirLen then break end
+        local type_ = substr(dataPt, pos + 4, 4)
+        local rect = {}
+        for k = 0, 3 do rect[#rect + 1] = Get32s(dataPt, pos + 12 + 4 * k) end
+        -- author, name and modification date Pascal strings (each padded to even)
+        local p, str = pos + 54, {}
+        for _ = 0, 2 do
+            local n = (p < pos + size) and Get8u(dataPt, p) or 0
+            str[#str + 1] = (p + 1 + n <= pos + size) and substr(dataPt, p + 1, n) or ''
+            p = p + n + 1
+            if n & 1 == 0 then p = p + 1 end -- pad to even length
+        end
+        local text = ''
+        if p + 12 <= pos + size and substr(dataPt, p + 4, 4) == 'txtC' then
+            local n = Get32u(dataPt, p + 8)
+            if p + 12 + n > pos + size then n = pos + size - p - 12 end
+            local dat = substr(dataPt, p + 12, n)
+            local bom
+            dat, bom = substN(dat, [[^\xfe\xff]], '')
+            if bom then
+                -- UTF16 (not UCS2) so non-BMP characters in the note (eg. emoji,
+                -- stored as surrogate pairs) decode correctly instead of turning
+                -- into invalid UTF-8
+                text = et:Decode(dat, 'UTF16', 'MM')
+            else
+                text = et:Decode(dat, charset)
+            end
+            text = tr(text, [[\r]], [[\n]])
+        end
+        et:HandleTag(tagTablePtr, 'NoteTypes',
+            type_ == 'txtA' and 'Text' or type_ == 'sndA' and 'Sound' or type_)
+        et:HandleTag(tagTablePtr, 'NoteAuthors', et:Decode(str[1], charset))
+        et:HandleTag(tagTablePtr, 'NoteDates', str[3])
+        et:HandleTag(tagTablePtr, 'NoteRectangles', join(' ', rect))
+        et:HandleTag(tagTablePtr, 'NoteTexts', text)
+        pos = pos + size
+    end
+    return 1
+end
+Photoshop.ProcessAnnotations = ProcessAnnotations
+
+--------------------------------------------------------------------------------
+-- Read a Photoshop resource header
+-- Inputs: 0) RAF ref, 1) PSB file flag, 2) end pos, 3) start pos ref
+-- Returns: 0) error string, 1) tag name, 2) data size
+--          and updates $$posPt with new file position if no error
+-- (Lua: the position is passed by value and returned as a fourth value --
+--  the new one on success, else the one given -- where Perl updates the
+--  caller's $pos through its reference)
+function Photoshop.ReadResource(raf, psb, end_, posPt)
+    local buff, size, nr
+    nr, buff = raf:Read(8)
+    if nr ~= 8 then return 'Error reading resource', nil, nil, posPt end
+    local sig = substr(buff, 0, 4)
+    if isMatch(sig, '^(8BIM|8B64)$') then
+        SetByteOrder('MM')
+    elseif isMatch(sig, '^(MIB8|46B8)$') then -- (little-endian resources)
+        SetByteOrder('II')
+        buff = pack('N*', unpack('V*', buff))
+        sig = substr(buff, 0, 4)
+    else
+        return 'Bad resource type', nil, nil, posPt
+    end
+    local tag = substr(buff, 4, 4)
+    -- an 8B64 signature indicates an 8-byte size (observed in PSB files
+    -- written by Photoshop 2026; not mentioned in the specification),
+    -- plus the following 8BIM tags use an 8-byte size in PSB files regardless
+    if sig == '8B64' or (psb and
+        isMatch(tag, '^(LMsk|Lr16|Lr32|Layr|Mt16|Mt32|Mtrn|Alph|FMsk|lnk2|FEid|FXid|PxSD)$'))
+    then
+        if posPt + 16 > end_ then return 'Short PSB resource', nil, nil, posPt end
+        nr, buff = raf:Read(8)
+        if nr ~= 8 then return 'Truncated PSB resource', nil, nil, posPt end
+        size = Get64u(buff, 0)
+        posPt = posPt + 16
+    else
+        nr, buff = raf:Read(4)
+        if nr ~= 4 then return 'Truncated PSB resource', nil, nil, posPt end
+        size = Get32u(buff, 0)
+        posPt = posPt + 12
+    end
+    return nil, tag, size, posPt -- success!
+end
+
+--------------------------------------------------------------------------------
 -- Process Photoshop layers and mask information section of PSD/PSB file
 -- Inputs: 0) ExifTool ref, 1) DirInfo ref, 2) tag table ref
 -- Returns: 1 on success (and seeks to the end of this section)
@@ -842,6 +992,8 @@ function Photoshop.ProcessLayersAndMask(et, dirInfo, tagTablePtr)
     data = substr(data, psiz)
     local len = psb and Get64u(data, 0) or Get32u(data, 0) -- length of layer info section
     local num = Get16s(data, psiz)
+    -- remember where the global layer mask (then global tagged blocks) begins
+    local globalPos = raf:Tell() - 2 + len
     -- check for Lr16 block if layers length is 0 (ref https://forums.adobe.com/thread/1540914)
     if len == 0 and num == 0 then
         nr, data = raf:Read(10)
@@ -875,6 +1027,30 @@ function Photoshop.ProcessLayersAndMask(et, dirInfo, tagTablePtr)
     et.IsPSB = psb  -- set PSB flag
     ProcessLayers(et, dinfo, tagTablePtr)
 
+    -- scan the global tagged blocks (after the global layer mask) for
+    -- the 'Anno' block containing Photoshop Notes annotations
+    if raf:Seek(globalPos, 0) then nr, data = raf:Read(4) else nr = nil end
+    if nr == 4 then
+        local pos = globalPos + 4 + Get32u(data, 0)  -- skip global layer mask
+        while pos + 12 <= end_ do
+            raf:Seek(pos, 0)
+            local err, tag, size
+            err, tag, size, pos = Photoshop.ReadResource(raf, psb, end_, pos)
+            if err then et:Warn(err) break end
+            if tag == 'Anno' then
+                local buff, nb
+                if size < 0x1000000 then nb, buff = raf:Read(size) end
+                if nb == size then
+                    local dinfo = { DataPt = buff, DataPos = pos, DirName = 'Annotations' } -- luacheck: ignore 421
+                    local tbl = GetTagTable('lexiftool.Photoshop.Annotations')
+                    et:ProcessDirectory(dinfo, tbl)
+                end
+                break
+            end
+            if size & 3 ~= 0 then size = size + 4 - (size & 3) end  -- pad size to multiple of 4
+            pos = pos + size
+        end
+    end
     -- seek to the end of this section and return success flag
     return raf:Seek(end_, 0) and 1 or 0
 end
@@ -904,7 +1080,7 @@ Photoshop.ProcessChannelOptions = ProcessChannelOptions
 -- Returns: 1 on success
 -- Notes: Uses ExifTool IsPSB member to determine whether file is PSB format
 function ProcessLayers(et, dirInfo, tagTablePtr)
-    local n, buff, buf2, nr
+    local n, buff, buf2, nr -- luacheck: ignore 211 (buf2 unused upstream too)
     local count = {}
     local raf = dirInfo.RAF
     local dirLen = dirInfo.DirLen
@@ -977,51 +1153,33 @@ function ProcessLayers(et, dirInfo, tagTablePtr)
         pos = pos + n
         -- process additional layer info
         while pos + 12 <= nxt do
-            nr, buff = raf:Read(12)
-            if nr ~= 12 then break end
-            local dat = substr(buff, 0, 8)
-            if GetByteOrder() == 'II' then dat = pack('N*', unpack('V*', dat)) end
-            sig = substr(dat, 0, 4)
-            if not (sig == '8BIM' or sig == '8B64') then break end -- verify signature
-            local tag = substr(dat, 4, 4)
-            -- (some structures have an 8-byte size word [augh!]
-            -- --> it would be great if '8B64' indicated a 64-bit version, and this may well
-            -- be the case, but it is not mentioned in the Photoshop file format specification)
-            if psb and isMatch(tag, '^(LMsk|Lr16|Lr32|Layr|Mt16|Mt32|Mtrn|Alph|FMsk|lnk2|FEid|FXid|PxSD)$') then
-                if pos + 16 > nxt then break end
-                nr, buf2 = raf:Read(4)
-                if nr ~= 4 then break end
-                buff = buff .. buf2
-                n = Get64u(buff, 8)
-                pos = pos + 4
-            else
-                n = Get32u(buff, 8)
-            end
-            pos = pos + 12
-            if pos + n > nxt then break end
-            frag = n & 0x3
+            local err, tag, size
+            err, tag, size, pos = Photoshop.ReadResource(raf, psb, nxt, pos)
+            if err then et:Warn(err) break end
+            if pos + size > nxt then break end
+            frag = size & 0x03
             if tagTablePtr[tag] or truthy(verbose) then
                 -- pad with empty entries if necessary to keep the same index for each item in the layer
                 if count[tag] == nil then count[tag] = 0 end
-                nr, buff = raf:Read(n)
-                if nr ~= n then break end
+                nr, buff = raf:Read(size)
+                if nr ~= size then break end
                 dinfo.DataPt = buff
                 dinfo.DataPos = pos
                 while count[tag] < i do
                     et:HandleTag(tagTablePtr, tag, tag == 'lsct' and 0 or '')
                     count[tag] = count[tag] + 1
                 end
-                et:HandleTag(tagTablePtr, tag, nil, spread(dinfo){ Start = 0, Size = n })
+                et:HandleTag(tagTablePtr, tag, nil, spread(dinfo){ Start = 0, Size = size })
                 count[tag] = count[tag] + 1
                 if frag ~= 0 then
                     if not raf:Seek(4 - frag, 1) then break end
-                    n = n + 4 - frag    -- pad to multiple of 4 bytes (PH NC)
+                    size = size + 4 - frag    -- pad to multiple of 4 bytes (PH)
                 end
             else
-                if frag ~= 0 then n = n + 4 - frag end
-                if not raf:Seek(n, 1) then break end
+                if frag ~= 0 then size = size + 4 - frag end
+                if not raf:Seek(size, 1) then break end
             end
-            pos = pos + n   -- step to start of next structure
+            pos = pos + size -- step to start of next structure
         end
         pos = nxt
     end
@@ -1046,7 +1204,7 @@ function Photoshop.ProcessDocumentData(et, dirInfo, tagTablePtr)
     local raf = dirInfo.RAF
     local dirLen = dirInfo.DirLen
     local pos = 36  -- length of header
-    local buff, n, err, nr
+    local buff, size, err, nr
 
     et:VerboseDir('Photoshop Document Data', nil, dirLen)
     if not raf then
@@ -1070,49 +1228,36 @@ function Photoshop.ProcessDocumentData(et, dirInfo, tagTablePtr)
     local dinfo = { DataPt = buff }
     et.IsPSB = psb  -- set PSB flag (needed when handling Layers directory)
     while pos + 12 <= dirLen do
-        nr, buff = raf:Read(8)
-        if nr ~= 8 then err = 'Error reading document data' break end
-        -- set byte order according to byte order of first signature
-        if pos == 36 then SetByteOrder(isMatch(buff, '^(8BIM|8B64)') and 'MM' or 'II') end
-        if GetByteOrder() == 'II' then buff = pack('N*', unpack('V*', buff)) end
-        local sig = substr(buff, 0, 4)
-        if not (sig == '8BIM' or sig == '8B64') then err = 'Bad photoshop resource' break end -- verify signature
-        local tag = substr(buff, 4, 4)
-        if psb and isMatch(tag, '^(LMsk|Lr16|Lr32|Layr|Mt16|Mt32|Mtrn|Alph|FMsk|lnk2|FEid|FXid|PxSD)$') then
-            if pos + 16 > dirLen then err = 'Short PSB resource' break end
-            nr, buff = raf:Read(8)
-            if nr ~= 8 then err = 'Error reading PSB resource' break end
-            n = Get64u(buff, 0)
-            pos = pos + 4
-        else
-            nr, buff = raf:Read(4)
-            if nr ~= 4 then err = 'Error reading PSD resource' break end
-            n = Get32u(buff, 0)
-        end
-        pos = pos + 12
-        if pos + n > dirLen then err = 'Truncated photoshop resource' break end
-        local pad = (4 - (n & 3)) & 3   -- number of padding bytes
+        -- (upstream declares `my ($err, $tag, $size)` here, which hides the
+        --  outer $err: the errors assigned to it below never reach the Warn
+        --  after the loop -- an upstream bug the port does not reproduce, see
+        --  doc/differences.md.  The error of ReadResource itself is warned here)
+        local resErr, tag
+        resErr, tag, size, pos = Photoshop.ReadResource(raf, psb, dirLen, pos)
+        if resErr then et:Warn(resErr) break end
+        if pos + size > dirLen then err = 'Truncated photoshop resource' break end
+        local pad = (4 - (size & 3)) & 3   -- number of padding bytes
         local tagInfo = tagTablePtr[tag]
         if tagInfo or truthy(verbose) then
             if tagInfo and tagInfo.SubDirectory then
-                local fpos = raf:Tell() + n + pad
+                local fpos = raf:Tell() + size + pad
                 local subTable = GetTagTable(tagInfo.SubDirectory.TagTable)
-                et:ProcessDirectory({ RAF = raf, DirLen = n }, subTable)
+                et:ProcessDirectory({ RAF = raf, DirLen = size }, subTable)
                 if not raf:Seek(fpos, 0) then err = 'Seek error' break end
             else
                 dinfo.DataPos = raf:Tell()
                 dinfo.Start = 0
-                dinfo.Size = n
-                nr, buff = raf:Read(n)
-                if nr ~= n then err = 'Error reading photoshop resource' break end
+                dinfo.Size = size
+                nr, buff = raf:Read(size)
+                if nr ~= size then err = 'Error reading photoshop resource' break end
                 dinfo.DataPt = buff
                 et:HandleTag(tagTablePtr, tag, nil, dinfo)
                 if not raf:Seek(pad, 1) then err = 'Seek error' break end
             end
         else
-            if not raf:Seek(n + pad, 1) then err = 'Seek error' break end
+            if not raf:Seek(size + pad, 1) then err = 'Seek error' break end
         end
-        pos = pos + n + pad     -- step to start of next structure
+        pos = pos + size + pad      -- step to start of next structure
     end
     if err then et:Warn(err) end
     return 1

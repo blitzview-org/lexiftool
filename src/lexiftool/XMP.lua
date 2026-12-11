@@ -41,9 +41,10 @@
 --               tags not found in the XMP or Exif tag tables.
 --
 -- Port notes:   All tables and subs of XMP.pm: every namespace table of the
---               file (dc, xmp, xmpRights, xmpNote, xmpMM, xmpBJ, xmpTPg, pdf,
---               pdfx, photoshop, crs, tiff, exif, exifEX, aux, iptcCore,
---               Lightroom, Album, ExifTool, rdf, x, XML, the fallback `other`)
+--               file (dc, dcterms, xmp, xmpRights, xmpNote, xmpMM, xmpBJ,
+--               xmpTPg, pdf, pdfx, photoshop, crs, tiff, exif, exifEX, aux,
+--               iptcCore, Lightroom, Album, ExifTool, rdf, x, XML, the fallback
+--               `other`)
 --               complete key for key, %XMP::Main and %XMP::Composite (GPS*Ref,
 --               LensID, Flash), and the parser ProcessXMP / ParseXMPElement /
 --               FoundXMP with FullUnescapeXML, FixUTF8, ScanForXMP,
@@ -172,7 +173,7 @@ local D = perl.D
 local XMP = {}
 
 -- ExifTool XMP version (mirror of $Image::ExifTool::XMP::VERSION)
-XMP.VERSION = '3.82'
+XMP.VERSION = '3.83'
 
 -- (upstream's predeclarations `sub ProcessXMP($$;$);` ... `sub
 --  WriteGSpherical($$$);`: the subs of WriteXMP.pl among them are AUTOLOADed
@@ -199,6 +200,7 @@ local stdPath = {
     TIFF = 'TIFF-IFD0-XMP',
     PSD = 'PSD-XMP',
 }
+XMP.stdPath = stdPath -- (package variable, `use vars`: WriteXMP.pl reads it)
 
 -- lookup for translating to ExifTool namespaces (and family 1 group names)
 local stdXlatNS = {
@@ -237,6 +239,7 @@ local nsURI = {
     crs       = 'http://ns.adobe.com/camera-raw-settings/1.0/',
     crss      = 'http://ns.adobe.com/camera-raw-saved-settings/1.0/',
     dc        = 'http://purl.org/dc/elements/1.1/',
+    dcterms   = 'http://purl.org/dc/terms/',
     exif      = 'http://ns.adobe.com/exif/1.0/',
     exifEX    = 'http://cipa.jp/exif/1.0/',
     iX        = 'http://ns.adobe.com/iX/1.0/',
@@ -801,6 +804,10 @@ XMP.Main = {
         Name = 'dc', -- (otherwise generated name would be 'Dc')
         SubDirectory = { TagTable = 'lexiftool.XMP.dc' },
     },
+    dcterms = {
+        Name = 'dcterms',
+        SubDirectory = { TagTable = 'lexiftool.XMP.dcterms' },
+    },
     xmpRights = {
         Name = 'xmpRights',
         SubDirectory = { TagTable = 'lexiftool.XMP.xmpRights' },
@@ -1207,6 +1214,29 @@ XMP.dc = xmpTableDefaults {
     subject     = { Groups = { [2] = 'Image' }, List = 'Bag' },
     title       = { Groups = { [2] = 'Image' }, Writable = 'lang-alt' },
     type        = { Groups = { [2] = 'Image' }, List = 'Bag' },
+}
+
+-- dcterms properties
+XMP.dcterms = xmpTableDefaults {
+    GROUPS = { [1] = 'XMP-dcterms', [2] = 'Other' },
+    NAMESPACE   = 'dcterms',
+    TABLE_DESC = 'XMP Dublin Core Terms',
+    NOTES = 'Dublin Core Terms namespace tags.',
+    provenance = { }, -- written by Photoshop for AI images
+    created     = {
+        Name = 'CreateDate',
+        Groups = { [2] = 'Time' },
+        Avoid = 1,
+        Format = 'date',
+        PrintConv = function(self, val) return self:ConvertDateTime(val) end,
+    },
+    modified    = {
+        Name = 'ModifyDate',
+        Groups = { [2] = 'Time' },
+        Avoid = 1,
+        Format = 'date',
+        PrintConv = function(self, val) return self:ConvertDateTime(val) end,
+    },
 }
 
 -- XMP namespace properties (xmp, xap)
@@ -3232,6 +3262,9 @@ end
 --  without it: the chunk loop in Lua took a fifth of the time of a file
 --  with a large base64 payload (Google HDR data))
 function XMP.DecodeBase64(str)
+    -- (a reference decodes as its Perl string form, "HASH(0x...)", truncated
+    --  at the "(": a JSON structure under -struct reaches here as a hash)
+    if type(str) == 'table' then str = perl.str(str) end
     return util.base64decode(str)
 end
 

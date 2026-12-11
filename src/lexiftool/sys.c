@@ -48,7 +48,9 @@
  *                 isreg(fh)           -f FILEHANDLE
  *                 fstat(fh)           stat FILEHANDLE
  *                 stat(path)          stat PATH (thread-safe, unlike
- *                                     lfs.attributes' permissions)
+ *                                     lfs.attributes' permissions; on
+ *                                     Windows it follows a symbolic link
+ *                                     like Perl's win32_stat)
  *                 signal(name, func)  $SIG{NAME} = HANDLER
  *                 nosignals([on])     (port: no process-wide signal
  *                                     handlers in this Lua state -- the
@@ -3094,17 +3096,64 @@ static int sys_fstat(lua_State* L) {
     return 1;
 }
 
+#if defined(_WIN32)
+#if !defined(_WIN32_WINNT) || _WIN32_WINNT < 0x0600
+WINBASEAPI DWORD WINAPI GetFinalPathNameByHandleA(HANDLE hFile, LPSTR lpszFilePath,
+                                                  DWORD cchFilePath, DWORD dwFlags);
+#endif
+/* The CRT's _stat64 does not follow a symbolic link (or junction): it
+ * reports the link itself, so a dangling link would exist.  Perl's
+ * win32_stat opens the path with CreateFile (FILE_FLAG_BACKUP_SEMANTICS,
+ * no FILE_FLAG_OPEN_REPARSE_POINT), which follows the link, and fails with
+ * ENOENT where the target is missing.  The same here for a reparse point:
+ * open it following the link -- failure is ENOENT -- and stat the final
+ * path of the target (GetFinalPathNameByHandleA, its "\\?\" prefix taken
+ * off where the name fits MAX_PATH).  Returns 0 with the target's path in
+ * buf, 1 when path is no reparse point (stat it as it is), -1 with errno
+ * set when the link leads nowhere. */
+static int win_follow_link(const char* path, char* buf, size_t size) {
+    DWORD a = GetFileAttributesA(path);
+    HANDLE h;
+    DWORD n;
+    if (a == INVALID_FILE_ATTRIBUTES || !(a & FILE_ATTRIBUTE_REPARSE_POINT)) return 1;
+    h = CreateFileA(path, FILE_READ_ATTRIBUTES,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                    NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    if (h == INVALID_HANDLE_VALUE) {
+        errno = ENOENT;
+        return -1;
+    }
+    n = GetFinalPathNameByHandleA(h, buf, (DWORD)size, 0);
+    CloseHandle(h);
+    if (n == 0 || n >= size) {
+        errno = ENOENT;
+        return -1;
+    }
+    if (strncmp(buf, "\\\\?\\UNC\\", 8) == 0) {
+        memmove(buf + 1, buf + 7, n - 7 + 1);   /* \\?\UNC\srv -> \\srv */
+        buf[0] = '\\';
+    } else if (strncmp(buf, "\\\\?\\", 4) == 0) {
+        memmove(buf, buf + 4, n - 4 + 1);       /* \\?\C:\x -> C:\x */
+    }
+    return 0;
+}
+#endif
+
 /* stat PATH: the same table for a file name (stat(2), following symbolic
  * links; on Windows the CRT's _stat64 of the narrow name, as Perl's stat
- * and luafilesystem's attributes take it). Port: in place of
- * lfs.attributes(path), whose "permissions" string is built in a static
- * buffer of luafilesystem -- not thread-safe, and the numeric mode is what
- * Perl's stat gives anyway. nil plus the error text if the call fails. */
+ * and luafilesystem's attributes take it, after win_follow_link). Port: in
+ * place of lfs.attributes(path), whose "permissions" string is built in a
+ * static buffer of luafilesystem -- not thread-safe, and the numeric mode
+ * is what Perl's stat gives anyway. nil plus the error text if the call
+ * fails. */
 static int sys_stat(lua_State* L) {
     const char* path = luaL_checkstring(L, 1);
     SysStat st;
 #if defined(_WIN32)
-    if (_stat64(path, &st) != 0) return push_error(L, errno);
+    char real[MAX_PATH + 1];
+    int r = win_follow_link(path, real, sizeof(real));
+    if (r == -1) return push_error(L, errno);
+    if (_stat64(r == 1 ? path : real, &st) != 0) return push_error(L, errno);
 #else
     if (stat(path, &st) != 0) return push_error(L, errno);
 #endif

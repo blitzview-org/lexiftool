@@ -39,7 +39,8 @@
 -- times as its images -- for an input that must stay out of the image
 -- selection. An entry `{ from = 'src/...', as = 'NAME' }` gives the copy the
 -- name NAME instead (one the checkout cannot carry, such as a non-ASCII
--- name).
+-- name); `{ link = 'TARGET', as = 'NAME' }` makes NAME a symbolic link to
+-- TARGET, which need not exist (not on Windows, see Driver:prepare).
 --
 -- IMAGES: a row may instead name its images explicitly, as basenames looked up
 -- in both image directories: `images = { 'lex_Vorbis_TagNames.flac' }`. That is
@@ -296,6 +297,14 @@ Cases.READ = {
     { label = 'hash-bad',       args = '-api ImageHashType=SHA1 -ImageDataHash @@' },
     { label = 'hash-type-only', args = '-api ImageHashType=SHA256 -S -FileType @@' },
     { label = 'userParam',      args = "-userParam Lexi=1 -p '$Lexi $FileName' @@" },
+    -- a user parameter named like a tag: without '#' the parameter wins in a
+    -- tag-name string, with '#' the existing tag does (the parameter is the
+    -- default for a file without it), and the UserParam tag takes the case
+    -- of the existing tag's name
+    { label = 'userParam-tag',  args = "-userParam make=X -userParam model#=Y -p '$Make/$Model' @@",
+      images = { 'Canon.jpg', 'PNG.png' } },
+    { label = 'userParam-case', args = '-a -G1 -userParam MAKE#=X -userParam MoDeL#=Y -Make -Model @@',
+      images = { 'Canon.jpg', 'PNG.png' } },
     { label = 'echo',           args = '-echo LexiStart -S -FileName @@' },
     { label = 'if-jpeg',        args = [[-if '$FileType eq "JPEG"' -S -FileType @@]] },
     { label = 'v',              args = '-v @@' },
@@ -548,6 +557,23 @@ Cases.READ = {
     -- another one a packet length later) in leading garbage
     { label = 'm2ts-sync-v3',   args = '-v3 @@',
       images = { 'lex_M2TS_Sync47.mts', 'lex_M2TS_MidPacket.mts', 'lex_M2TS_Garbage.m2t' } },
+    -- MPEG video and audio streams whose first PES carries no frame header:
+    -- ParsePID keeps reading the stream until the header turns up
+    { label = 'm2ts-late-v3',   args = '-v3 @@', images = { 'lex_M2TS_LateHeader.ts' } },
+    -- MISB KLV local sets: BER-OID tag IDs and values, float16/float/double,
+    -- IMAPB, error values, Segment and Amend sets, unknown keys with and
+    -- without a local set, a truncated record
+    { label = 'misb-v3',        args = '-ee -U -v3 @@',
+      images = { 'lex_MISB_LocalSets.ts', 'MISB.ts' } },
+    { label = 'misb-j',         args = '-ee -U -j @@',
+      images = { 'lex_MISB_LocalSets.ts', 'MISB2.ts' } },
+    -- Photoshop: Notes annotations in the global tagged blocks of PSD/PSB,
+    -- 8-byte resource sizes, little-endian document data in a TIFF
+    { label = 'psd-anno-v3',    args = '-v3 @@',
+      images = { 'lex_Photoshop_Annotations.psd', 'lex_Photoshop_Annotations.psb',
+                 'lex_Photoshop_DocumentData.tif' } },
+    { label = 'psd-anno-j',     args = '-j -G1 @@',
+      images = { 'lex_Photoshop_Annotations.psd', 'lex_Photoshop_DocumentData.tif' } },
     -- readers that must stop on malformed input: an over-long FLIF varint
     -- (image width, chunk size), PGF images nested in each other's
     -- thumbnails, a TIFF whose first IFD0 entry has an invalid format
@@ -635,19 +661,23 @@ Cases.READ = {
     { label = 'qt-new-v3',      args = '-ee -v3 @@',             images = QT_NEW_IMAGES },
     { label = 'qt-new-j',       args = '-ee -j -G1 -n @@',       images = QT_NEW_IMAGES },
     { label = 'qt-new-preview', args = '-b -PreviewImage @@',    images = { 'lex_QuickTime_StereoXiaomi.heic' } },
-    -- the JPEG preview in a `skip` atom (DuDuBell M1 layout): exiftool's
-    -- conditional list never reaches it (a known deviation, Known.lua);
-    -- beside it a preview both extract
+    -- the JPEG preview in a `skip` atom (DuDuBell M1 layout), beside it a
+    -- preview of another layout
     { label = 'qt-skip-preview', args = '-b -PreviewImage @@',
       images = { 'lex_QuickTime_SkipPreview.mov', 'lex_QuickTime_SigmaPreview.mov' } },
     -- the Vivo live-photo 'uuid' box (vivoMediaExtInfo + JSON)
     { label = 'qt-vivo',        args = '-a -u -G1 @@',           images = { 'lex_Vivo_LivePhoto.mp4' } },
     { label = 'qt-vivo-v3',     args = '-v3 @@',                 images = { 'lex_Vivo_LivePhoto.mp4' } },
     { label = 'qt-vivo-j',      args = '-j -G1 @@',              images = { 'lex_Vivo_LivePhoto.mp4' } },
-    -- Pentax ImageTone 33024 (GR IV Monochrome): exiftool prints the last of
-    -- four entries with that key (a known deviation, Known.lua)
+    -- Pentax ImageTone 33024 (GR IV Monochrome: Standard, also given by
+    -- Custom 1-3)
     { label = 'pentax-imagetone', args = '-G1 -ImageTone -ImageTone# @@',
       images = { 'lex_Pentax_ImageToneGRIV.jpg', 'Pentax.jpg' } },
+    -- HEIF/AVIF verbose: iloc byte sizes, extent indices (iloc version 1)
+    -- and a zero length size (one full extent only), the 'altr' entity group
+    -- (an evident upstream bug, Known.lua), an invalid 'grpl' entry
+    { label = 'qt-avif-v2',     args = '-v2 @@',
+      images = { 'QuickTime.avif', 'lex_QuickTime_IlocV1.avif', 'lex_QuickTime_BadGrpl.avif' } },
     -- mif3 'mini' box: the bitstream header (all of it with -U), the ICC,
     -- EXIF and XMP chunks, compressed or not
     { label = 'mini',           args = '-a -u -U -G1 @@',        images = MINI_IMAGES },
@@ -791,6 +821,11 @@ Cases.READ = {
       images = { 'Matroska.mkv' } },
     { label = 'api-struct-2',   args = '-api Struct=2 -a -u -G1 @@',
       images = { 'JSON.json' } },
+    -- a structure as the value of a tag with a ValueConv: no Require'd
+    -- values are looked up from its fields (only a Composite tag has them),
+    -- the conversion gets the hash itself
+    { label = 'struct-conv',    args = '-struct -a -G1 -j -b @@',
+      images = { 'lex_JSON_StructConv.json' } },
     { label = 'api-makernotes-0', args = '-api MakerNotes=0 -a -u -G1 @@',
       images = { 'CanonRaw.crw' } },
     { label = 'api-qtutc-0',    args = '-api QuickTimeUTC=0 -a -G1 -Time:All @@',
@@ -931,6 +966,23 @@ Cases.WRITE = {
                                        '-XMP-exifEX:DevelopmentTypeCharacteristic=4 ' ..
                                        '-XMP-exifEX:LearningOptOutInValues=5 -XMP-exifEX:ShadingCorrection=0 @@',
       images = { 'Writer.jpg', 'lex_XMP_ExifEX31.xmp' } },
+    -- StrictXMP (default 1): XMP outside the standard location of the file
+    -- type (a MIE trailer of a JPEG, the JPEG inside a RAF) is left alone with
+    -- a warning; with 0 it is edited, with a warning as well
+    { label = 'w-xmp-strict',   args = '-XMP-dc:Title=x @@ -execute -G1 -a -XMP-dc:Title @@',
+      images = { 'ExifTool.jpg', 'FujiFilm.raf' } },
+    { label = 'w-xmp-strict-0', args = '-api StrictXMP=0 -XMP-dc:Title=x @@ -execute -G1 -a -XMP-dc:Title @@',
+      images = { 'ExifTool.jpg', 'FujiFilm.raf' } },
+    -- the XMP of the JpgFromRaw in an X3F sits at the standard JPEG path
+    -- (WriteX3F switches the path's file type along with FILE_TYPE)
+    { label = 'w-x3f-xmp',      args = '-XMP-dc:Title=x @@ -execute -G1 -a -XMP:all @@',
+      images = { 'SigmaDP2.x3f' } },
+    -- the dcterms namespace: Provenance, and the two dates (Avoid: a plain
+    -- CreateDate does not go there; no inverse print conversion)
+    { label = 'w-xmp-dcterms',  args = '-XMP-dcterms:Provenance=prov "-XMP-dcterms:CreateDate#=2020:01:02 03:04:05Z" ' ..
+                                       '-XMP-dcterms:ModifyDate=2021 "-CreateDate=2022:03:04 05:06:07" @@ ' ..
+                                       '-execute -G1 -a -XMP:all -EXIF:CreateDate @@',
+      images = { 'Writer.jpg' } },
     { label = 'w-struct',      args = '-overwrite_original "-XMP:Contributor=[{Name=A},{Name=B}]" @@' },
     -- Copying with an explicit source->target mapping, not just -all:all.
     { label = 'w-tff-map',      args = '-overwrite_original -tagsFromFile %SRC% "-XMP:Creator<EXIF:Artist" @@' },
@@ -1388,6 +1440,25 @@ Cases.WRITE = {
     -- (IsSameFile: a temporary file tells a case-insensitive filesystem)
     { label = 'w-samefile',     args = '-o SRC.JPG %SRC% -execute -FileName=SRC.JPG %SRC%',
       images = { 'Canon.jpg' } },
+    -- an output file name that is a dangling symbolic link exists: nothing
+    -- is written through it (the link stays, its target does not appear)
+    { label = 'w-o-symlink',    args = '-o out/link.jpg -Artist=x @@',
+      copy = { { link = 'victim.jpg', as = 'out/link.jpg' } },
+      images = { 'Canon.jpg' } },
+    -- new EXIF and XMP items in an AVIF: their IDs skip the ID of the
+    -- 'altr' entity group (QuickTime.t test 23); an invalid 'grpl' entry
+    -- stops the write; iloc version 1 with a zero length size
+    { label = 'w-qt-grpl',      args = '-v3 -EXIF:Artist=Example -XMP-dc:Title=Example @@',
+      images = { 'QuickTime.avif', 'lex_QuickTime_BadGrpl.avif', 'lex_QuickTime_IlocV1.avif' } },
+    -- 3FR (TIFF-based) is writable again
+    { label = 'w-3fr',          args = '-Artist=x @@ -execute -G1 -FileType -Artist @@',
+      images = { 'lex_Hasselblad_Write.3fr' } },
+    -- C2PA JUMBF in a TIFF (tag 0xcd41) is kept when another tag is written,
+    -- and goes with -JUMBF:all=
+    { label = 'w-tiff-c2pa',    args = '-v3 -Artist=x @@ -execute -a -G1 -Artist -JUMBF:all -JSON:all @@',
+      images = { 'lex_Exif_C2PA.tif' } },
+    { label = 'w-tiff-c2pa-del', args = '-v3 -JUMBF:all= @@ -execute -a -G1 -JUMBF:all -JSON:all @@',
+      images = { 'lex_Exif_C2PA.tif' } },
 }
 
 -- The TimeZone option on the write side: QuickTime dates written as local
@@ -1705,6 +1776,15 @@ Cases.STAY = {
             .. 'lex_Photoshop_DigestMeSa.tif\n-execute2\n', { ready = 2 },
         '-validate\n-warning\n-a\nlex_Photoshop_DigestMeSa.tif\n-execute3\n', { ready = 3 },
         '-validate\n-warning\n-a\n-S\n-IPTCDigest\n-CurrentIPTCDigest\nout/digest.tif\n-execute4\n', { ready = 4 },
+        '-stay_open\nFalse\n',
+    } },
+    -- (b'') user parameters persist across the commands of a session until
+    --     cleared with PARAM=, the parameter named like a tag (without '#')
+    --     winning over it, the one with '#' only where the tag is missing
+    { label = 's-userparam', args = '-stay_open True -@ -', feed = {
+        "-userParam\nmake=X\n-userParam\nmodel#=Y\n-p\n$Make/$Model\n%IN%/Canon.jpg\n-execute1\n", { ready = 1 },
+        "-p\n$Make/$Model\n%IN%/PNG.png\n-execute2\n", { ready = 2 },
+        "-userParam\nmake=\n-a\n-G1\n-Make\n-Model\n%IN%/Canon.jpg\n%IN%/PNG.png\n-execute3\n", { ready = 3 },
         '-stay_open\nFalse\n',
     } },
     -- (c) failing commands in the middle (a missing file, an aborted command);

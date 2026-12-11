@@ -6,6 +6,7 @@
 --
 -- Revisions:    2022/10/08 - P. Harvey Created
 --               2026/12/02 - PH Update to ST0601.19 and support BER-OID tag ID's and IMAPB values
+--               2026/12/04 - PH Added support for ST1107.4
 --
 -- References: 1) https://dokumen.tips/documents/nato-standardization-agreement-stanag-4609-ed-3.html
 --             2) https://upload.wikimedia.org/wikipedia/commons/1/19/MISB_Standard_0601.pdf
@@ -13,9 +14,13 @@
 --             4) https://github.com/raytheonbbn/tak-video-restreamer/blob/main/shared/klv.py
 --             5) https://docs.rs/misb/latest/src/misb/st0601.rs.html
 --
--- Port notes:   complete: all five tables (Main, UASDatalink, Security,
---               ChurchillNav, Unknown) plus ReadIMAPB, ProcessKLV and
+-- Port notes:   complete: all eleven tables (Main, UASDatalink,
+--               Geopositioning, Security, VMTI, SAR, RangeImage,
+--               Georegistration, CompositeImaging, ChurchillNav, Unknown)
+--               plus GetFloat16, ReadBEROID, ReadIMAPB, ProcessKLV and
 --               ParseMISB.
+--               ReadBEROID returns the updated offset as a second value
+--               where Perl assigns it to the caller's argument ($_[1]).
 --               The `%timeInfo`/`%latInfo`/`%lonInfo`/`%altInfo` hashes that
 --               upstream spreads into single tag entries become the
 --               `timeInfo()`/`latInfo()`/`lonInfo()`/`altInfo()` helpers
@@ -24,6 +29,12 @@
 --               value of 8 bytes stays exact where Perl's would too.
 --               Wired where upstream wires it: the type 0x06/0x15 branch of
 --               M2TS.ParsePID.
+--               Upstream bugs not reproduced (doc/differences.md): the tags
+--               of a Segment or Amend set get the family 1 group name their
+--               SetGroup1 gives (ProcessKLV), and every tag spreading
+--               `%timeInfo` the group of its own table, not that of the
+--               first such tag asked for its groups (Perl shares one Groups
+--               hash among them).
 --------------------------------------------------------------------------------
 
 local ExifTool = require('lexiftool')
@@ -38,13 +49,20 @@ local str = perl.str
 local length = perl.length
 local int, log, abs = perl.int, perl.log, math.abs
 local at, uv = perl.at, perl.uv
+local pack, unpack = perl.pack, perl.unpack
+local isMatch = perl.isMatch
 local perlTruthy = ExifTool.perlTruthy
 local Get8u = ExifTool.Get8u
+local Get16u = ExifTool.Get16u
 local ReadValue = ExifTool.ReadValue
-local SetByteOrder = ExifTool.SetByteOrder
 
 local MISB = {}
 
+-- (in Perl every tag that spreads %timeInfo shares its one Groups hash, which
+--  GetGroup fills in with the family 1 group of the first such tag it is asked
+--  about, so all of them, in every table, take that table's group name; each
+--  tag here gets a Groups table of its own and the group of its own table --
+--  doc/differences.md)
 local function timeInfo(t)
     t.Groups = { [2] = 'Time' }
     t.Format = 'int64u'
@@ -71,7 +89,7 @@ local function altInfo(t)
     return t
 end
 
--- default format based on size of unknown KLV information
+-- default int/signed/float formats based on size of value data
 local defFormat = {
     [1] = 'int8u',
     [2] = 'int16u',
@@ -83,6 +101,11 @@ local defSigned = {
     [2] = 'int16s',
     [4] = 'int32s',
     [8] = 'int64s',
+}
+local defFloat = {
+    [2] = 'float16',
+    [4] = 'float',
+    [8] = 'double',
 }
 
 -- ranges of standard MISB integers
@@ -97,14 +120,42 @@ local stdRng = {
 
 MISB.Main = {
     GROUPS = { [0] = 'MISB', [1] = 'MISB', [2] = 'Other' },
-    VARS = { LONG_TAGS = 2, NO_LOOKUP = 1 },
+    VARS = { LONG_TAGS = 5, NO_LOOKUP = 1 },
     NOTES = [[
         These tags are extracted from STANAG-4609 MISB (Motion Industry Standards
         Board) KLV-format metadata in M2TS videos.
     ]],
     ['060e2b34020b01010e01030101000000'] = {
-        Name = 'UASDataLink',
+        Name = 'UASDatalink',
         SubDirectory = { TagTable = 'lexiftool.MISB.UASDatalink' },
+    },
+    ['060e2b34020b01010e01030322000000'] = {
+        Name = 'Geopositioning',
+        SubDirectory = { TagTable = 'lexiftool.MISB.Geopositioning' },
+    },
+    ['060e2b34030101010e01030302000000'] = {
+        Name = 'Security',
+        SubDirectory = { TagTable = 'lexiftool.MISB.Security' },
+    },
+    ['060e2b34020b01010e01030306000000'] = {
+        Name = 'VMTI',
+        SubDirectory = { TagTable = 'lexiftool.MISB.VMTI' },
+    },
+    ['060e2b34020b01010e0103030d000000'] = {
+        Name = 'SAR',
+        SubDirectory = { TagTable = 'lexiftool.MISB.SAR' },
+    },
+    ['060e2b34020b01010e0103030c000000'] = {
+        Name = 'RangeImage',
+        SubDirectory = { TagTable = 'lexiftool.MISB.RangeImage' },
+    },
+    ['060e2b34020b01010e01030301000000'] = {
+        Name = 'Georegistration',
+        SubDirectory = { TagTable = 'lexiftool.MISB.Georegistration' },
+    },
+    ['060e2b34020b01010e01030302000000'] = {
+        Name = 'CompositeImaging',
+        SubDirectory = { TagTable = 'lexiftool.MISB.CompositeImaging' },
     },
     ['060e2b3402030101434e415644494147'] = { -- "CNAVDIAG" written by ChurchillNavigation ION
         Name = 'ChurchillNav',
@@ -112,10 +163,6 @@ MISB.Main = {
             TagTable = 'lexiftool.MISB.ChurchillNav',
             ByteOrder = 'LittleEndian', -- !!
         },
-    },
-    ['060E2B34030101010E01030302000000'] = { -- (NC)
-        Name = 'Security',
-        SubDirectory = { TagTable = 'lexiftool.MISB.Security' },
     },
     ['<other>'] = {
         Name = 'Unknown',
@@ -125,10 +172,14 @@ MISB.Main = {
 
 -- UAS datalink local set tags (ref 2, MISB ST 0601.11)
 MISB.UASDatalink = {
-    GROUPS = { [0] = 'MISB', [1] = 'MISB', [2] = 'Location' },
+    GROUPS = { [0] = 'MISB', [1] = 'UASDatalink', [2] = 'Location' },
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     VARS = { ID_FMT = 'dec', NO_LOOKUP = 1 },
-    NOTES = 'Tags extracted from the MISB ST 0601.19 UAS Datalink local set.',
+    NOTES = [[
+        Tags extracted from the MISB ST 0601.19 UAS Datalink local set.  These tags
+        have a family 1 group name of "UASDatalink", unless they appear in a Segment
+        or Amend set in which case their group name will be "Segment" or "Amend".
+    ]],
 --
 -- Note: Tags without a Format default to unsigned integer of the stored length,
 --       or signed if the "Signed" flag is set
@@ -225,8 +276,8 @@ MISB.UASDatalink = {
     [70] = { Name = 'AlternateName',            Format = 'string' },
     [71] = { Name = 'AlternateHeading',         Min = 0, Max = 360 },
     [72] = timeInfo { Name = 'EventStartTime' },
-    [73] = { Name = 'RVTLocalSet',              SubDirectory = { TagTable = 'lexiftool.MISB.Unknown' } },
-    [74] = { Name = 'VMTIDataSet',              SubDirectory = { TagTable = 'lexiftool.MISB.Unknown' } },
+    [73] = { Name = 'RVTLocalSet',              SubDirectory = { TagTable = 'lexiftool.MISB.Unknown' } }, -- ST0806 (can't find doc)
+    [74] = { Name = 'VMTIDataSet',              SubDirectory = { TagTable = 'lexiftool.MISB.VMTI' } },
     [75] = altInfo { Name = 'SensorEllipsoidHeight' },
     [76] = altInfo { Name = 'AlternateEllipsoidHeight' },
     [77] = { Name = 'OperationalMode',
@@ -255,13 +306,13 @@ MISB.UASDatalink = {
     [92] = { Name = 'FullAngleOfAttack',        Signed = 1, Min = -90, Max = 90 },
     [93] = { Name = 'FullSideslipAngle',        Signed = 1, Min = -180, Max = 180 },
     [94] = { Name = 'MIISCoreIdentifier',       Format = 'undef',  Binary = 1 },
-    [95] = { Name = 'SARMotionImageryData',     SubDirectory = { TagTable = 'lexiftool.MISB.Unknown' } },
+    [95] = { Name = 'SARMotionImageryData',     SubDirectory = { TagTable = 'lexiftool.MISB.SAR' } },
     [96] = { Name = 'TargetWidthExtended',      Format = 'IMAPB', Min = 0, Max = 1500000 },
-    [97] = { Name = 'RangeImageLocalSet',       SubDirectory = { TagTable = 'lexiftool.MISB.Unknown' } },
-    [98] = { Name = 'GeoregistrationLocalSet',  SubDirectory = { TagTable = 'lexiftool.MISB.Unknown' } },
-    [99] = { Name = 'CompositeImagingLocalSet', SubDirectory = { TagTable = 'lexiftool.MISB.Unknown' } },
-    [100] = { Name = 'SegmentLocalSet',         SubDirectory = { TagTable = 'lexiftool.MISB.Unknown' } },
-    [101] = { Name = 'AmendLocalSet',           SubDirectory = { TagTable = 'lexiftool.MISB.Unknown' } },
+    [97] = { Name = 'RangeImageLocalSet',       SubDirectory = { TagTable = 'lexiftool.MISB.RangeImage' } },
+    [98] = { Name = 'GeoregistrationLocalSet',  SubDirectory = { TagTable = 'lexiftool.MISB.Georegistration' } },
+    [99] = { Name = 'CompositeImagingLocalSet', SubDirectory = { TagTable = 'lexiftool.MISB.CompositeImaging' } },
+    [100] = { Name = 'SegmentLocalSet',         SubDirectory = { TagTable = 'lexiftool.MISB.UASDatalink' }, SetGroup1 = 'Segment' },
+    [101] = { Name = 'AmendLocalSet',           SubDirectory = { TagTable = 'lexiftool.MISB.UASDatalink' }, SetGroup1 = 'Amend' },
     [102] = { Name = 'SDCC-FLP',                Format = 'undef', Binary = 1 },
     [103] = { Name = 'DensityAltitudeExt',      Format = 'IMAPB', Min = -900, Max = 40000 },
     [104] = { Name = 'SensorEllipsoidHeightExt',Format = 'IMAPB', Min = -900, Max = 40000 },
@@ -346,12 +397,73 @@ MISB.UASDatalink = {
     [143] = { Name = 'MetadataSubstreamIDPack', Format = 'undef', Binary = 1 },
 }
 
--- tags from MISB ST 0102.11 local set
-MISB.Security = {
-    GROUPS = { [0] = 'MISB', [1] = 'MISB', [2] = 'Document' },
+-- Metric Geopositioning local set tags (MISB ST1107.4)
+MISB.Geopositioning = {
+    GROUPS = { [0] = 'MISB', [1] = 'Geopos', [2] = 'Location' },
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     VARS = { ID_FMT = 'dec', NO_LOOKUP = 1 },
-    NOTES = 'Tags extracted from the MISB ST 0102.11 Security Metadata local set.',
+    NOTES = [[
+        Tags extracted from the MISB ST 1107.4 Metric Geopositioning local set.
+        These tags have a family 1 group name of "Geopos".
+    ]],
+    [1]  = { Name = 'SensorECEFPositionX',  Format = 'IMAPB', Min = 0, Max = 650 },
+    [2]  = { Name = 'SensorECEFPositionY',  Format = 'IMAPB', Min = 0, Max = 650 },
+    [3]  = { Name = 'SensorECEFPositionZ',  Format = 'IMAPB', Min = 0, Max = 650 },
+    [4]  = { Name = 'SensorECEFVelocityX',  Format = 'IMAPB', Min = 0, Max = 70 },
+    [5]  = { Name = 'SensorECEFVelocityY',  Format = 'IMAPB', Min = 0, Max = 70 },
+    [6]  = { Name = 'SensorECEFVelocityZ',  Format = 'IMAPB', Min = 0, Max = 70 },
+    [7]  = { Name = 'SensorAbsAzimuth',     Format = 'IMAPB', Min = 0, Max = 0.2 },
+    [8]  = { Name = 'SensorAbsPitch',       Format = 'IMAPB', Min = 0, Max = 0.2 },
+    [9]  = { Name = 'SensorAbsRoll',        Format = 'IMAPB', Min = 0, Max = 0.2 },
+    [10] = { Name = 'SensorAbsAzimuthRate', Format = 'IMAPB', Min = 0, Max = 1 },
+    [11] = { Name = 'SensorAbsPitchRate',   Format = 'IMAPB', Min = 0, Max = 1 },
+    [12] = { Name = 'SensorAbsRollRate',    Format = 'IMAPB', Min = 0, Max = 1 },
+    [13] = { Name = 'BoresightOffsetDeltaX',Format = 'IMAPB', Min = 0, Max = 650 },
+    [14] = { Name = 'BoresightOffsetDeltaY',Format = 'IMAPB', Min = 0, Max = 650 },
+    [15] = { Name = 'BoresightOffsetDeltaZ',Format = 'IMAPB', Min = 0, Max = 650 },
+    [16] = { Name = 'BoresightDeltaAngle1', Format = 'IMAPB', Min = 0, Max = 2 },
+    [17] = { Name = 'BoresightDeltaAngle2', Format = 'IMAPB', Min = 0, Max = 2 },
+    [18] = { Name = 'BoresightDeltaAngle3', Format = 'IMAPB', Min = 0, Max = 2 },
+    [19] = { Name = 'FocalPlanePrincipalPointOffsetY', Format = 'IMAPB', Min = 0, Max = 1 },
+    [20] = { Name = 'FocalPlanePrincipalPointOffsetX', Format = 'IMAPB', Min = 0, Max = 1 },
+    [21] = { Name = 'SensorCalEffFocalLength',         Format = 'IMAPB', Min = 0, Max = 350 },
+    [22] = { Name = 'RadialDistortConstantParam',      Format = 'float' },
+    [23] = { Name = 'FirstRadialDistortParam',         Format = 'float' },
+    [24] = { Name = 'SecondRadialDistortParam',        Format = 'float' },
+    [25] = { Name = 'ThirdRadialDistortParam',         Format = 'float' },
+    [26] = { Name = 'FirstTangentialDecenteringParam', Format = 'float' },
+    [27] = { Name = 'SecondTangentialDecenteringParam',Format = 'float' },
+    [28] = { Name = 'ThirdTangentialDecenteringParam', Format = 'float' },
+    [29] = { Name = 'DifferentialScaleAffineParam',    Format = 'float' },
+    [30] = { Name = 'SkewnessAffineParam',  Format = 'float' },
+    [31] = { Name = 'SlantRange',           Format = 'IMAPB', Min = 0, Max = 650 },
+    -- 32 StandardDeviationAndCorrelationCoefficient FLP
+    [33] = { Name = 'GeneralizedTransformLS', SubDirectory = { TagTable = 'lexiftool.MISB.Unknown' } },
+    [34] = 'ImageRows',
+    [35] = 'ImageColumns',
+    -- 36 PixelSizeX IMAPB?
+    -- 37 PixelSizeY IMAPB?
+    [38] = 'SlantRangePedigree',
+    [39] = { Name = 'LineCoordinate',       Format = 'float' },
+    [40] = { Name = 'SampleCoordinate',     Format = 'float' },
+    [41] = { Name = 'LRFDivergence',        Format = 'float' },
+    [42] = { Name = 'ValidRangeOfRadialDistort', Format = 'float' },
+    [43] = timeInfo { Name = 'GeoposPrecisionTimeStamp' },
+    [44] = { Name = 'DocumentVersion',      Format = 'BER-OID' },
+    [45] = 'CRC-16-CCITT',
+    [46] = { Name = 'LeapSeconds',          Signed = 1 },
+    [47] = { Name = 'SensorCalEffFocalLenExt', Format = 'IMAPB', Min = 0, Max = 350 },
+}
+
+-- tags from MISB ST 0102.11 local set
+MISB.Security = {
+    GROUPS = { [0] = 'MISB', [1] = 'Security', [2] = 'Document' },
+    PROCESS_PROC = false, -- predeclaration, see below for implementation
+    VARS = { ID_FMT = 'dec', NO_LOOKUP = 1 },
+    NOTES = [[
+        Tags extracted from the MISB ST 0102.11 Security Metadata local set.  These
+        tags have a family 1 group name of "Security".
+    ]],
     [1]  = { Name = 'SecurityClassification', PrintConv = {
         [1] = 'Unclassified',
         [2] = 'Restricted',
@@ -423,16 +535,159 @@ MISB.Security = {
     },
 }
 
+-- tags from MISB ST 0903.5 local set
+MISB.VMTI = {
+    GROUPS = { [0] = 'MISB', [1] = 'VMTI', [2] = 'Other' },
+    PROCESS_PROC = false, -- predeclaration, see below for implementation
+    VARS = { ID_FMT = 'dec', NO_LOOKUP = 1 },
+    NOTES = [[
+        Tags extracted from the MISB ST 0903.5 Video Moving Target Indicator local
+        set.  These tags have a family 1 group name of "VMTI".
+    ]],
+    [1]  = 'Checksum',
+    [2]  = timeInfo { Name = 'PrecisionTimeStamp' },
+    [3]  = { Name = 'VMTISystemName',       Format = 'string' },
+    [4] = 'VMTI_LSVersionNum',
+    [5] = 'TotalNumTargetsDetected',
+    [6] = 'NumTargetsReported',
+    [7] = 'MotionImageryFrameNum',
+    [8] = 'FrameWidth',
+    [9] = 'FrameHeight',
+    [10] = { Name = 'VMTISourceSensor',     Format = 'string' },
+    [11] = { Name = 'VMTIHorizontalFov',    Format = 'IMAPB', Min = 0, Max = 180 },
+    [12] = { Name = 'VMTIVerticalFov',      Format = 'IMAPB', Min = 0, Max = 180 },
+    [13] = { Name = 'MIIS_ID',              Format = 'undef', Binary = 1 },
+    [101] = { Name = 'VTargetSeries',       Format = 'undef', Binary = 1 },
+    [102] = { Name = 'AlgorithmSeries',     Format = 'undef', Binary = 1 },
+    [103] = { Name = 'OntologySeries',      Format = 'undef', Binary = 1 },
+}
+
+-- tags from MISB ST 1206.1 local set
+MISB.SAR = {
+    GROUPS = { [0] = 'MISB', [1] = 'SAR', [2] = 'Other' },
+    PROCESS_PROC = false, -- predeclaration, see below for implementation
+    VARS = { ID_FMT = 'dec', NO_LOOKUP = 1 },
+    NOTES = [[
+        Tags extracted from the MISB ST 1206.1 Synthetic Aperture Radar Motion
+        Imagery local set.  These tags have a family 1 group name of "SAR".
+    ]],
+    [1]  = { Name = 'GrazingAngle',                 Format = 'IMAPB', Min = 0, Max = 90 },
+    [2]  = { Name = 'GroundPlaneSquintAngle',       Format = 'IMAPB', Min = -90, Max = 90 },
+    [3]  = { Name = 'LookDirection',                PrintConv = { [0] = 'Left', [1] = 'Right' } },
+    [4]  = { Name = 'ImagePlane',                   PrintConv = { [0] = 'Slant', [1] = 'Ground', [2] = 'Other' } },
+    [5]  = { Name = 'RangeResolution',              Format = 'IMAPB', Min = 0, Max = 1e6 },
+    [6]  = { Name = 'CrossRangeResolution',         Format = 'IMAPB', Min = 0, Max = 1e6 },
+    [7]  = { Name = 'RangeImagePlanePixelSize',     Format = 'IMAPB', Min = 0, Max = 1e6 },
+    [8]  = { Name = 'CrossRangeImagePlanePixelSize',Format = 'IMAPB', Min = 0, Max = 1e6 },
+    [9]  = 'ImageRows',
+    [10] = 'ImageColumns',
+    [11] = { Name = 'RangeDirAngleTrueNorth',       Format = 'IMAPB', Min = 0, Max = 360 },
+    [12] = { Name = 'TrueNorthDirRelTopImageEdge',  Format = 'IMAPB', Min = 0, Max = 360 },
+    [13] = { Name = 'RangeLayoverAngleRelTrueNorth',Format = 'IMAPB', Min = 0, Max = 360 },
+    [14] = { Name = 'GroundApertureAngularExtent',  Format = 'IMAPB', Min = 0, Max = 90 },
+    [15] = { Name = 'ApertureDuration',             PrintConv = function(_self, val) return str(val) .. ' us' end },
+    [16] = { Name = 'GroundTrackAngle',             Format = 'IMAPB', Min = 0, Max = 360 },
+    [17] = { Name = 'MinimumDetectableVelocity',    Format = 'IMAPB', Min = 0, Max = 100 },
+    [18] = { Name = 'TruePulseRepetitionFreq',      Format = 'IMAPB', Min = 0, Max = 1e6 },
+    [19] = { Name = 'PulseRepetitionFreqScaleFactor',Format= 'IMAPB', Min = 0, Max = 1 },
+    [20] = { Name = 'TransmitRFCenterFreq',         Format = 'IMAPB', Min = 0, Max = 1e12 },
+    [21] = { Name = 'TransmitRFBandwidth',          Format = 'IMAPB', Min = 0, Max = 1e11 },
+    [22] = { Name = 'RadarCrossSectionScaleFactor', Format = 'undef', Binary = 1 },
+    [23] = timeInfo { Name = 'RefFramePrecisionTimeStamp' },
+    [24] = { Name = 'RefFrameGrazingAngle',         Format = 'IMAPB', Min = 0, Max = 90 },
+    [25] = { Name = 'RefFrameGroundPlaneSquintAngle',Format= 'IMAPB', Min = -90, Max = 90 },
+    [26] = { Name = 'RefFrameRangeDirAngleRelTrueNorth',    Format = 'IMAPB', Min = 0, Max = 360 },
+    [27] = { Name = 'RefFrameRangeLayoverAngleRelTrueNorth',Format = 'IMAPB', Min = 0, Max = 360 },
+    [28] = 'DocumentVersion',
+}
+
+-- tags from MISB ST 1002.2 local set
+MISB.RangeImage = {
+    GROUPS = { [0] = 'MISB', [1] = 'RangeImage', [2] = 'Other' },
+    PROCESS_PROC = false, -- predeclaration, see below for implementation
+    VARS = { ID_FMT = 'dec', NO_LOOKUP = 1 },
+    NOTES = [[
+        Tags extracted from the MISB ST 1002.2 Range Motion Imagery local set.
+        These tags have a family 1 group name of "RangeImage".
+    ]],
+    [1]  = timeInfo { Name = 'RangeImagePrecisionTimeStamp' },
+    [11] = { Name = 'DocumentVersion',          Format = 'BER-OID' },
+    [12] = { Name = 'RangeImageEnumerations',   Format = 'BER-OID' },
+    [13] = { Name = 'SPRM',                     Format = 'float' },
+    [14] = { Name = 'SPRMUncertainty',          Format = 'float' },
+    [15] = { Name = 'SPRMRowCoordinate',        Format = 'float' },
+    [16] = { Name = 'SPRMColumnCoordinate',     Format = 'float' },
+    [17] = { Name = 'NumberofSectionsX',        Format = 'BER-OID' },
+    [18] = { Name = 'NumberofSectionsY',        Format = 'BER-OID' },
+    [19] = { Name = 'GeneralizedTransLocalSet', SubDirectory = { TagTable = 'lexiftool.MISB.Unknown' } },
+    [20] = { Name = 'SectionDataVLP',           Format = 'undef', Binary = 1 },
+    [21] = 'CRC-16-CCITT',
+}
+
+-- tags from MISB ST 1601.1 local set
+MISB.Georegistration = {
+    GROUPS = { [0] = 'MISB', [1] = 'Georeg', [2] = 'Other' },
+    PROCESS_PROC = false, -- predeclaration, see below for implementation
+    VARS = { ID_FMT = 'dec', NO_LOOKUP = 1 },
+    NOTES = [[
+        Tags extracted from the MISB ST 1601.1 Georegistration local set.  These
+        tags have a family 1 group name of "Georeg".
+    ]],
+    [1] = 'DocumentVersion',
+    [2] = { Name = 'AlgorithmName',             Format = 'string' },
+    [3] = { Name = 'AlgorithmVersion',          Format = 'string' },
+    [4] = { Name = 'CorrespondencePointsRowCol',Format = 'undef', Binary = 1 },
+    [5] = { Name = 'CorrespondencePointsLatLon',Format = 'undef', Binary = 1 },
+    [6] = { Name = 'SecondImageName',           Format = 'string' },
+    [7] = { Name = 'AlgorithmConfigUUID',
+        Format = 'undef',
+        ValueConv = function(_self, val) return require('lexiftool.ASF').GetGUID(val) end,
+    },
+    [8] = { Name = 'CorrespondencePointsElevation',     Format = 'undef', Binary = 1 },
+    [9] = { Name = 'CorrespondencePointsRowColStdDev',  Format = 'undef', Binary = 1 },
+    [10]= { Name = 'CorrespondencePointsLatLonStdDev',  Format = 'undef', Binary = 1 },
+}
+
+-- tags from MISB ST 1602.1 local set
+MISB.CompositeImaging = {
+    GROUPS = { [0] = 'MISB', [1] = 'CompImage', [2] = 'Other' },
+    PROCESS_PROC = false, -- predeclaration, see below for implementation
+    VARS = { ID_FMT = 'dec', NO_LOOKUP = 1 },
+    NOTES = [[
+        Tags extracted from the MISB ST 1602.1 Composite Imaging local set.  These
+        tags have a family 1 group name of "CompImage".
+    ]],
+    [1]  = timeInfo { Name = 'CompImagingPrecisionTimeStamp' },
+    [2]  = { Name = 'DocumentVersion',         Format = 'BER-OID' },
+    [3]  = 'SourceImageRows',
+    [4]  = 'SourceImageColumns',
+    [5]  = 'SourceImageAOIRows',
+    [6]  = 'SourceImageAOIColumns',
+    [7]  = { Name = 'SourceImageAOIPositionX', Signed = 1 },
+    [8]  = { Name = 'SourceImageAOIPositionY', Signed = 1 },
+    [9]  = 'Sub-ImageRows',
+    [10] = 'Sub-ImageColumns',
+    [11] = { Name = 'Sub-ImagePositionX',      Signed = 1 },
+    [12] = { Name = 'Sub-ImagePositionY',      Signed = 1 },
+    [13] = 'ActiveSub-ImageRows',
+    [14] = 'ActiveSub-ImageColumns',
+    [15] = { Name = 'ActiveSub-ImageOffsetX',  Signed = 1 },
+    [16] = { Name = 'ActiveSub-ImageOffsetY',  Signed = 1 },
+    [17] = 'Transparency',
+    [18] = 'Z-Order',
+}
+
 -- I have seen these, but don't know what they are for - PH
 -- (they look interesting, but remain static through my sample video)
 MISB.ChurchillNav = {
-    GROUPS = { [0] = 'MISB', [1] = 'MISB', [2] = 'Other' },
+    GROUPS = { [0] = 'MISB', [1] = 'Churchill', [2] = 'Other' },
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     TAG_PREFIX = 'ChurchillNav',
     VARS = { ID_FMT = 'dec', NO_LOOKUP = 1 },
     NOTES = [[
         Proprietary tags used by Churchill Navigation units.  These tags are all
-        currently unknown, but extracted with the Unknown option.
+        currently unknown, but extracted with the Unknown option.  They have a
+        family 1 group name of "Churchill".
     ]],
     -- Note: tag ID's are decimal (because the MISB specification uses decimal ID's)
     [1]  = { Name = 'ChurchillNav_0x0001', Format = 'double', Unknown = 1, Hidden = 1 },
@@ -461,7 +716,63 @@ MISB.Unknown = {
 
 
 --------------------------------------------------------------------------------
--- Read MISB IMAPB value (untested)
+-- Read a 16-bit IEEE floating-point value (untested)
+-- Inputs: 0) data ref, 1) offset into data
+-- Returns: floating-point value
+function MISB.GetFloat16(dataPt, pos)
+    local ival = Get16u(dataPt, pos)
+    local sign = (ival & 0x8000) << 16
+    local exp  = (ival & 0x7c00) >> 10
+    local mant = (ival & 0x03ff)
+    local float
+
+    if exp == 0 then
+        if mant == 0 then
+            float = sign -- signed zero
+        else
+            -- normalize subnormal number
+            exp = 127 - 14
+            while (mant & 0x0400) == 0 do mant = mant << 1; exp = exp - 1 end
+            mant = mant & 0x03ff
+            float = sign | (exp << 23) | (mant << 13)
+        end
+    elseif exp == 0x1f then
+        -- Inf or NaN (bias 255 in float)
+        float = sign | 0x7f800000 | (mant << 13)
+    else
+        -- normalized: adjust bias from 15 to 127 (+112)
+        float = sign | ((exp + 112) << 23) | (mant << 13)
+    end
+    return (unpack('f', pack('L', float)))
+end
+
+--------------------------------------------------------------------------------
+-- Read a BER-OID value (untested)
+-- Inputs: 0) data ref, 1) offset into data, 2) end offset, 3) update flag
+-- Returns: integer value or undef on error
+-- - updates input offset upon return if update flag is set
+-- (Perl updates the caller's offset through its @_ alias, $_[1]; Lua returns
+--  the offset as a second value instead: the updated one if the update flag
+--  is set, else the one given)
+function MISB.ReadBEROID(dataPt, pos, endPos, update)
+    local pos0 = pos
+    local val = Get8u(dataPt, pos) pos = pos + 1
+    -- handle multi-byte values
+    if (val & 0x80) ~= 0 then
+        val = val & 0x7f
+        while true do
+            if (val & 0xfe000000) ~= 0 or pos >= endPos then return nil, pos0 end
+            local more = Get8u(dataPt, pos) pos = pos + 1
+            val = (val << 7) | (more & 0x7f)
+            if (more & 0x80) == 0 then break end
+        end
+    end
+    if perlTruthy(update) then pos0 = pos end
+    return val, pos0
+end
+
+--------------------------------------------------------------------------------
+-- Read an MISB IMAPB value
 -- Inputs: 0) data ref, 1) position in data, 2) value length, 3/4) min/max scaling
 -- Returns: decoded value or '<err>' on error
 function MISB.ReadIMAPB(dataPt, pos, len, min, max)
@@ -492,7 +803,7 @@ end
 --------------------------------------------------------------------------------
 -- Process KLV (Key-Length-Value) metadata
 -- Inputs: 0) ExifTool ref, 1) dirInfo ref, 2) tag table ref
--- Returns: 1 if anything was extracted
+-- Returns: 1 if anything was extracted (and sets $$et{FoundKLV})
 function MISB.ProcessKLV(et, dirInfo, tagTablePtr)
     local dataPt = dirInfo.DataPt
     local dirStart = dirInfo.DirStart
@@ -506,17 +817,9 @@ function MISB.ProcessKLV(et, dirInfo, tagTablePtr)
     -- loop through KLV packets
     pos = dirStart
     while pos < dirEnd - 1 do
-        local tag = Get8u(dataPt, pos) pos = pos + 1
-        -- handle multi-byte BER-OID values
-        if (tag & 0x80) ~= 0 then
-            tag = tag & 0x7f
-            while true do
-                if pos >= dirEnd - 1 or (tag & 0xfe000000) ~= 0 then return rtnVal end
-                local more = Get8u(dataPt, pos) pos = pos + 1
-                tag = (tag << 7) | (more & 0x7f)
-                if (more & 0x80) == 0 then break end
-            end
-        end
+        local tag
+        tag, pos = MISB.ReadBEROID(dataPt, pos, dirEnd, 1) -- (increments $pos)
+        if tag == nil then break end
         local len = Get8u(dataPt, pos) pos = pos + 1
         if (len & 0x80) ~= 0 then
             local n = len & 0x7f
@@ -531,6 +834,8 @@ function MISB.ProcessKLV(et, dirInfo, tagTablePtr)
         local format = tagInfo.Format
         if not format then
             if perlTruthy(tagInfo.Signed) then format = defSigned[len] else format = defFormat[len] end
+        elseif format == 'float' then
+            format = defFloat[len]
         end
         if not format then
             -- treat as string or binary data
@@ -541,19 +846,33 @@ function MISB.ProcessKLV(et, dirInfo, tagTablePtr)
             end
         elseif format == 'IMAPB' then
             val = MISB.ReadIMAPB(dataPt, pos, len, tagInfo.Min, tagInfo.Max)
+        elseif format == 'BER-OID' then
+            val = MISB.ReadBEROID(dataPt, pos, pos + len)
+        elseif format == 'float16' then
+            val = MISB.GetFloat16(dataPt, pos)
         else
             val = ReadValue(dataPt, pos, format, nil, len)
             if val == nil then pos = pos + len; goto next end
             if tagInfo.Min ~= nil and stdRng[format] and perlTruthy(length(val)) then
                 -- scale according to min/max values
                 local rng = stdRng[format]
-                local min, max = tagInfo.Min, tagInfo.Max
-                val = min + (val - at(rng, 0)) / (at(rng, 1) - at(rng, 0)) * (max - min)
+                if val < at(rng, 0) then
+                    val = 'n/a' -- (0x80, 0x8000 and 0x80000000 are error values)
+                else
+                    local min, max = tagInfo.Min, tagInfo.Max
+                    val = min + (val - at(rng, 0)) / (at(rng, 1) - at(rng, 0)) * (max - min)
+                end
             end
         end
         if perlTruthy(verbose) and tagInfo.Min ~= nil then
             extra = ', Min=' .. str(tagInfo.Min) .. ', Max=' .. str(tagInfo.Max)
         end
+        -- (upstream takes SET_GROUP1 only from the Main-table entries in
+        --  ParseMISB, which have no SetGroup1, so the tags of a Segment or Amend
+        --  set keep the group name "UASDatalink" that its NOTES rule out; the
+        --  port applies SetGroup1 here, for the set it names -- doc/differences.md)
+        local oldGroup1 = et.SET_GROUP1
+        if tagInfo.SetGroup1 then et.SET_GROUP1 = tagInfo.SetGroup1 end
         et:HandleTag(tagTablePtr, tag, val, {
             DataPt = dataPt,
             Start  = pos,
@@ -561,7 +880,8 @@ function MISB.ProcessKLV(et, dirInfo, tagTablePtr)
             Format = format,
             Extra  = extra,
         })
-        rtnVal = 1
+        et.SET_GROUP1 = oldGroup1
+        rtnVal = 1; et.FoundKLV = 1
         pos = pos + len
         ::next::
     end
@@ -574,7 +894,7 @@ end
 -- Returns: 1 if something was extracted, 0 otherwise
 function MISB.ParseMISB(et, dataPt, tagTablePtr, start)
     local endPos = #dataPt
-    local rtnVal = 0
+    local rtnVal = 0; et.FoundKLV = 0
     local unknown = et.OPTIONS.Unknown
     local verbose = et.OPTIONS.Verbose
     local pos
@@ -594,56 +914,63 @@ function MISB.ParseMISB(et, dataPt, tagTablePtr, start)
     --   3-4 - int16u: data length (ie. packet length - 5)
     pos = start
     while pos + 16 < endPos do
-        local key = perl.unpack('H*', substr(dataPt, pos, 16))
+        local key = unpack('H*', substr(dataPt, pos, 16))
         pos = pos + 16
         local len = Get8u(dataPt, pos)
         pos = pos + 1
         if (len & 0x80) ~= 0 then -- is this a BER long form integer? (Basic Encoding Rules)
             local n = len & 0x7f
             len = 0
-            if pos + n > endPos then return rtnVal end
+            if pos + n > endPos then break end
             for _ = 1, n do len = len * 256 + Get8u(dataPt, pos) pos = pos + 1 end
         end
         local tagInfo = tagTablePtr[key]
-        local skip = false
-        if not tagInfo then
-            if ExifTool.perlTruthy(verbose) or ExifTool.perlTruthy(unknown) then
-                -- (assume this is a data set, but it maybe be a simple tag)
-                tagInfo = { Name = 'MISB_' .. key, SubDirectory = { TagTable = 'lexiftool.MISB.Unknown' } }
+        if tagInfo then
+            -- (so Segment and Amend tags will carry these family 1 group names)
+            et.SET_GROUP1 = tagInfo.SetGroup1
+        else
+            if perlTruthy(verbose) or perlTruthy(unknown) then
+                tagInfo = { Name = 'MISB_' .. key }
+                -- (byte 4 is 0x02 or 0x03 for a local set)
+                if isMatch(substr(dataPt, pos+4, 1), "[\\x02\\x03]") then
+                    tagInfo.SubDirectory = { TagTable = 'lexiftool.MISB.Unknown' }
+                end
                 et:VPrint(0, '  [adding ' .. tagInfo.Name .. ']\n')
                 ExifTool.AddTagToTable(tagTablePtr, key, tagInfo)
             else
                 -- skip this record
                 pos = pos + len
-                skip = true
+                goto next
             end
         end
-        if not skip then
-            if pos + len > endPos then
-                len = endPos - pos
-                et:VPrint(0, et.INDENT .. '(truncated record, only ' .. ExifTool.NumStr(len) .. ' bytes available)\n')
-            end
-            local dir = tagInfo.SubDirectory
-            if dir.ByteOrder then SetByteOrder(dir.ByteOrder) end
-            local dirInfo = {
-                DataPt   = dataPt,
-                DirStart = pos,
-                DirLen   = len,
-                DirName  = tagInfo.Name,
-            }
-            if MISB.ProcessKLV(et, dirInfo, ExifTool.GetTagTable(dir.TagTable)) == 1 then rtnVal = 1 end
-            SetByteOrder('MM')
-            pos = pos + len
+        if pos + len > endPos then
+            et:VPrint(0, et.INDENT .. '(truncated record, ' .. str(len) .. ' bytes not available)\n')
+            len = endPos - pos
         end
+        et:HandleTag(tagTablePtr, key, nil, {
+            DataPt  = dataPt,
+            Start   = pos,
+            Size    = len,
+        })
+        et.SET_GROUP1 = nil
+        if perlTruthy(et.FoundKLV) or not tagInfo.SubDirectory then rtnVal = 1 end
+        pos = pos + len
+        ::next::
     end
-    et.INDENT = et.INDENT:sub(1, -3)
+    et.INDENT = substr(et.INDENT, 0, -2)
     et.DOC_NUM = nil
     if rtnVal == 0 then et.DOC_COUNT = et.DOC_COUNT - 1 end
     return rtnVal
 end
 
 MISB.UASDatalink.PROCESS_PROC = MISB.ProcessKLV
+MISB.Geopositioning.PROCESS_PROC = MISB.ProcessKLV
 MISB.Security.PROCESS_PROC = MISB.ProcessKLV
+MISB.VMTI.PROCESS_PROC = MISB.ProcessKLV
+MISB.SAR.PROCESS_PROC = MISB.ProcessKLV
+MISB.RangeImage.PROCESS_PROC = MISB.ProcessKLV
+MISB.Georegistration.PROCESS_PROC = MISB.ProcessKLV
+MISB.CompositeImaging.PROCESS_PROC = MISB.ProcessKLV
 MISB.ChurchillNav.PROCESS_PROC = MISB.ProcessKLV
 MISB.Unknown.PROCESS_PROC = MISB.ProcessKLV
 

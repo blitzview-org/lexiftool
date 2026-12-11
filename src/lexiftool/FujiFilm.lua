@@ -944,6 +944,13 @@ FujiFilm.Main = {
     [0x144c] = { Name = 'WBBlue',     Writable = 'int16u' },
 
     [0x144d] = { Name = 'RollAngle',  Writable = 'rational64s' }, -- #forum14319
+    -- 0x1450 - int32u - seen 0x00002000 when Area Optimal D Range is on (github535)
+    -- 0x1457 - int16u - seen 0x2000 when Area Optimal D Range is on (github535)
+    [0x1459] = { -- #github534
+        Name = 'IQPriorityNoiseReduction',
+        Writable = 'int8u',
+        PrintConv = { [0] = 'Off', [1] = 'On' },
+    },
     [0x3803] = { -- #forum10037
         Name = 'VideoRecordingMode',
         Groups = { [2] = 'Video' },
@@ -1920,9 +1927,12 @@ function FujiFilm.WriteRAF(et, dirInfo)
         RAF     = RandomAccess:new(jpeg),
         OutFile = { value = outJpeg },
     }
-    et.FILE_TYPE = 'JPEG'
+    -- PATH[0] switched too, as SigmaRaw.pm's WriteX3F does: upstream sets only
+    -- FILE_TYPE here, so WriteXMP sees RAF-APP1-XMP and, with the default
+    -- StrictXMP, refuses to edit the JPEG's XMP as non-standard (doc/differences.md)
+    et.FILE_TYPE = 'JPEG'; et.PATH[1] = 'JPEG'
     local success = et:WriteJPEG(jpegInfo)
-    et.FILE_TYPE = 'RAF'
+    et.FILE_TYPE = 'RAF'; et.PATH[1] = 'RAF'
     if not (truthy(success) and truthy(outJpeg)) then
         et:Error('Invalid RAF format')
         return 1

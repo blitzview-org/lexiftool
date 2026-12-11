@@ -346,7 +346,7 @@ function ExifTool.valueCondition(fn) ExifTool.valueConditions[fn] = true; return
 function ExifTool.startBase(fn)      ExifTool.startBases[fn]      = true; return fn end
 function ExifTool.valuePtrStart(fn)  ExifTool.valuePtrStarts[fn]  = true; return fn end
 
-local VERSION = '13.65'
+local VERSION = '13.68'
 local RELEASE = ''
 
 -- Package-level version constants (mirror of $Image::ExifTool::VERSION /
@@ -408,9 +408,10 @@ writeTypes = {
 }
 
 -- file extensions that we can't write for various base types
--- (See here for 3FR reason: https://exiftool.org/forum/index.php?msg=17570)
+-- (See here for 3FR reason: https://exiftool.org/forum/index.php?msg=17570, and
+--  here for why it was allowed again: https://github.com/exiftool/exiftool/issues/476)
 noWriteFile = {
-    TIFF = { '3FR', 'DCR', 'K25', 'KDC', 'SRF' },
+    TIFF = { 'DCR', 'K25', 'KDC', 'SRF' },
     XMP  = { 'SVG', 'INX', 'NXD' },
     JP2  = { 'J2C', 'JPC' },
     MOV  = { 'INSV' },
@@ -1469,6 +1470,7 @@ availableOptions = {
     { 'Sort',             'Input','order to sort found tags (Input, File, Tag, Descr, Group#)' },
     { 'Sort2',            'File', 'secondary sort order for tags in a group (File, Tag, Descr)' },
     { 'StrictDate',       nil,    'flag to return undef for invalid date conversions' },
+    { 'StrictXMP',        1,  'flag to avoid editing XMP in non-standard locations' },
     { 'Struct',           nil,    'return structures as hash references' },
     { 'StructFormat',     nil,    'format for structure serialization when reading/writing' },
     { 'SystemTags',       nil,    'extract additional File System tags' },
@@ -4363,7 +4365,7 @@ function ExifTool:GetValue(tag, type_, rawFieldValue, wantarray)
             while true do
                 if conv then
                     -- get values of required tags if this is a Composite tag
-                    if perl.ref(val) == 'HASH' and not val_a then
+                    if perl.ref(val) == 'HASH' and not val_a and perlTruthy(tagInfo.IsComposite) then
                         -- disable escape of source values so we don't double escape them
                         local oldEscape = self.ESCAPE_PROC
                         self.ESCAPE_PROC = nil
@@ -4375,7 +4377,7 @@ function ExifTool:GetValue(tag, type_, rawFieldValue, wantarray)
                         --  is random, and all it can decide is which Require'd
                         --  values were converted before a missing one returns)
                         for n in pairs(val) do
-                            if val[n] ~= nil then
+                            if val[n] ~= nil and not perlTruthy(perl.ref(val[n])) then
                                 raw[n] = rawValue[val[n]]
                                 val_a[n], prt[n] = self:GetValue(val[n], 'Both')
                                 if val_a[n] == nil and tagInfo.Require and tagInfo.Require[n] then
@@ -5581,13 +5583,13 @@ function ExifTool:DoneExtract()
         local names = {}
         for k in pairs(self.OPTIONS.UserParam) do names[#names + 1] = k end
         tsort(names)
-        for _, k in ipairs(names) do
-            if perl.isMatch(k, '#$') then
-                if perlTruthy(doMsg) then
-                    self:VPrint(0, "UserParam tags:\n")
-                    doMsg = nil
-                end
-                self:HandleTag(table_, k, self.OPTIONS.UserParam[k])
+        for _, param in ipairs(names) do
+            if perl.isMatch(param, '#$') then
+                if perlTruthy(doMsg) then self:VPrint(0, "UserParam tags:\n"); doMsg = nil end
+                -- normalize case of user param to match existing tag
+                local lcName = lc(table_[param].Name)
+                for key in pairs(self.VALUE) do if lc(key) == lcName then table_[param].Name = key; break end end
+                self:HandleTag(table_, param, self.OPTIONS.UserParam[param])
             end
         end
     end
@@ -5967,7 +5969,7 @@ function ExifTool:Exists(file, writing)
     elseif perlTruthy(writing) then
         -- (named pipes already exist, but we pretend that they don't
         --  so we will be able to write them, so test for pipe with -p)
-        return perl.filetest('e', file) and not perl.filetest('p', file)
+        return (perl.filetest('e', file) or perl.filetest('l', file)) and not perl.filetest('p', file)
     else
         return perl.filetest('e', file)
     end
@@ -11589,7 +11591,7 @@ end
 -- Inputs: 0) ExifTool object ref, 1) tag table reference, 2) tagID, 3) raw value,
 --         4-N) parameters hash: Index, DataPt, DataPos, Base, Start, Size, Parent,
 --              TagInfo, ProcessProc, RAF, Format, Count, MakeTagInfo
--- Returns: tag key or undef if tag not found
+-- Returns: tag key or undef if tag not found or was processed as a SubDirectory
 -- Notes: if value is not defined, it is extracted from DataPt using TagInfo
 --        Format and Count if provided
 -- - set MakeTagInfo to 1 to add tag info for new tags with name made from tag ID,

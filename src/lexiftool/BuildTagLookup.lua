@@ -50,6 +50,12 @@
 --               hash (%structs, %createdFiles) the keys are sorted.  The
 --               BEGIN block's $configFile/$debug have no counterpart: this
 --               port reads no config file and has no debug flag.
+--
+--               The IMAPB Min/Max warning (new()) prints `short .. ' ' ..
+--               name` where upstream's "$short name" is missing the `$`
+--               before `name` -- an upstream typo (doc/differences.md); the
+--               line above it ("Min must be less than Max") already has
+--               `$short $name` and is the model.
 --------------------------------------------------------------------------------
 
 local BuildTagLookup = {}
@@ -154,7 +160,7 @@ local function convRef(conv)
     return 'HASH'
 end
 
-BuildTagLookup.VERSION = '3.71'
+BuildTagLookup.VERSION = '3.72'
 
 -- (upstream predeclares `sub NumbersFirst($$); sub SortedTagTablekeys($);`;
 --  the package subs below are bound to these file-scope locals right after
@@ -279,6 +285,7 @@ local formatOK = {
     GUID        = 1, -- (Microsoft Xtra)
     vt_filetime = 1, -- (Microsoft Xtra)
     IMAPB       = 1, -- (MISB)
+    ['BER-OID'] = 1, -- (MISB)
 }
 -- (upstream spreads %Image::ExifTool::Exif::formatNumber into %formatOK as
 --  its first entries, so the explicit entries above win)
@@ -1115,6 +1122,11 @@ function BuildTagLookup.new(that) -- luacheck: ignore 212
                 end
                 if tagInfo.Min ~= nil and tagInfo.Max ~= nil and tagInfo.Min >= tagInfo.Max then
                     warn('Warning: Min must be less than Max - ' .. short .. ' ' .. name .. "\n") -- (MISB tags)
+                end
+                if perlTruthy(format) and format == 'IMAPB' and not (tagInfo.Min ~= nil and tagInfo.Max ~= nil) then
+                    -- (port: upstream warns "$short name" -- upstream bug, missing $ before
+                    -- name, not reproduced, see doc/differences.md)
+                    warn('IMAPB type must define Min and Max - ' .. short .. ' ' .. name .. "\n")
                 end
                 -- accumulate information for consistency check of BinaryData tables
                 if processBinaryData and perlTruthy(table_.WRITABLE) then

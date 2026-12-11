@@ -1,6 +1,6 @@
 # Differences from exiftool
 
-lexiftool runs the same command lines as `exiftool` 13.65 and gives the same
+lexiftool runs the same command lines as `exiftool` 13.68 and gives the same
 output (checked byte for byte against the Perl original, over its test
 images and a corpus of camera sample images). Where it cannot, because the
 original runs Perl code that the user supplies, it says so instead of
@@ -154,7 +154,7 @@ and the remaining limits are in [configuration.md](configuration.md).
 
 ## `-ver -v`
 
-- `-ver` prints `13.65`, as exiftool.
+- `-ver` prints `13.68`, as exiftool.
 - `-ver -v` prints `Perl version` as the Lua version, adds a line
   `lexiftool port IDENTITY, Lua X.Y.Z, bytecode yes|no` (IDENTITY a
   `git describe` of the form `vTAG-N-gHASH`, baked in by the build; for
@@ -418,21 +418,13 @@ upstream line recognizable and names the bug in a comment.
   it, and lists the archive's files. Archives that 7-Zip writes put the
   attributes last and give the same output in both; only an archive with
   another property after the attributes differs.
-- **Pentax `ImageTone`, Ricoh GR IV Monochrome** (`Pentax.pm`, tag
-  `0x004f`): the print conversion lists the GR IV Monochrome's tones
-  `Standard` to `HDR tone` as 33024 to 33029, followed by `Custom 1`,
-  `Custom 2` and `Custom 3` -- all three with the key 33024 again. In a Perl
-  hash the last one wins, so exiftool shows the Standard tone as
-  `Custom 3`. lexiftool shows `Standard` for 33024 and leaves the three
-  custom entries out, since their own values are not known; like in
-  exiftool, they show as `Unknown (N)`, and writing `Custom 3` is refused as
-  it is for `Custom 1` and `Custom 2`.
-- **QuickTime `skip` atom with a preview image** (`QuickTime.pm`, the
-  conditional list of `skip`): the entry for the JPEG preview that DuDuBell
-  M1 dashcams store in a `skip` atom comes after the unconditional `Skip`
-  entry, and a conditional list takes the first entry that applies, so
-  exiftool never extracts that preview. lexiftool checks the preview entry
-  before `Skip` and extracts the `PreviewImage`.
+- **HEIF/AVIF alternatives group, verbose output** (`QuickTime.pm`,
+  `ParseAlternatives`): an `altr` entity group holds the group ID, the
+  number of entities and then the entity IDs, but exiftool reads the
+  entity IDs one field early, so the `-v` line `Group N alternatives:`
+  starts with the entity count and drops the last entity ID (and the
+  length check is four bytes short). lexiftool reads the IDs after the
+  count. Only the verbose output differs; no tag is extracted.
 - **Geolocation database, truncated `-api GeoDir` file** (`Geolocation.pm`,
   `ReadDatabase`): the loops that read the country, region, subregion and
   time zone lists never clear them first, unlike the city list just above.
@@ -444,17 +436,46 @@ upstream line recognizable and names the bug in a comment.
   country, region, subregion or time zone for every city. lexiftool clears
   all four lists (and the feature-type lookup filled alongside the fourth)
   before reading them, so the bundled database's indices come out right.
-- **MISB coordinates** (`MISB.pm`, `%latInfo`/`%lonInfo`): the print
-  conversion of every MISB latitude and longitude calls
-  `Image::ExifTool::GPS::ToDMS`, but `MISB.pm` never loads `GPS.pm`.
-  Unless something else in the same process has loaded it, the conversion
-  dies ("Undefined subroutine", a warning only `-v` shows) and exiftool
-  leaves out all of these tags, together with the GPS Composite tags such
-  as `GPSPosition`; the expected output of upstream's own `t/MISB.t` shows
-  exactly that. lexiftool loads the GPS module where the conversion needs
-  it and prints the coordinates, as exiftool does when `GPS.pm` happens to
-  be loaded (for example after a JPEG with GPS information in the same
-  run).
+- **MISB Segment and Amend sets** (`MISB.pm`, UAS Datalink tags 100 and
+  101): their tags are meant to carry the family 1 group name `Segment` or
+  `Amend` (the tag table's notes say so, and the entries set `SetGroup1`),
+  but exiftool reads `SetGroup1` only from the top-level MISB keys, which
+  never have it, so these tags show up as `UASDatalink`, mixed with the
+  tags of the enclosing set. lexiftool applies `SetGroup1` to the set it is
+  given for: `-G1` shows `[Segment]` and `[Amend]`.
+- **MISB time stamps** (`MISB.pm`, `%timeInfo`): the time stamp tags of the
+  UAS Datalink, Metric Geopositioning, VMTI, SAR, Range Image and
+  Composite Imaging sets all share one hash of group names in exiftool. The first of
+  them whose groups are asked for fills in its own table's family 1 group,
+  and every other one takes it over -- so with a UAS Datalink set in the
+  file, `RangeImagePrecisionTimeStamp` shows up as `UASDatalink` instead of
+  `RangeImage`, and with another set first the UAS Datalink's `GPSDateTime`
+  can end up in that set's group. lexiftool gives each of these tags the
+  group of its own set, as the notes of each set state.
+- **Photoshop document data warnings** (`Photoshop.pm`,
+  `ProcessDocumentData`, the ImageSourceData of a TIFF): the loop over the
+  resources declares its own `$err`, which hides the one the warning after
+  the loop reads, so a resource whose size runs past the end of the data,
+  a failed read or a failed seek ends the loop silently. lexiftool warns
+  `Truncated photoshop resource`, `Error reading photoshop resource` or
+  `Seek error` as the code intends; the tags are the same.
+- **XMP in a Fujifilm RAF, `StrictXMP`** (`FujiFilm.pm`, `WriteRAF`): to
+  rewrite the JPEG embedded in a RAF, exiftool switches the file type to
+  JPEG but not the first element of its directory path (as `SigmaRaw.pm`
+  does for the JPEG in an X3F), so the XMP check sees the path
+  `RAF-APP1-XMP` instead of the standard `JPEG-APP1-XMP`. With the default
+  `StrictXMP` option exiftool then warns `Not editing non-standard XMP at
+  RAF-APP1-XMP` and leaves a RAF unchanged when asked to write XMP tags
+  (with `-api StrictXMP=0` it edits them with a warning). lexiftool
+  switches the path too and writes the RAF's XMP without a warning.
+- **Tag table build, IMAPB warning** (`BuildTagLookup.pm`): the warning for
+  an IMAPB tag missing `Min`/`Max` reads `"... - $short name"`, missing the
+  `$` that the identical warning just above it (`Min must be less than
+  Max`) has, so it prints the literal word `name` instead of the tag's
+  name. lexiftool prints the tag name, as the line above it does. This is
+  a developer-only warning from building the tag lookup tables, not from
+  reading or writing a file, and does not occur for any tag table in the
+  port.
 
 ### Bugs of the Perl interpreter
 

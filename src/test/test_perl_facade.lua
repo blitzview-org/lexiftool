@@ -818,6 +818,7 @@ do
     ok(perl.link(fb, fa), 'link creates a hard link')
     os.remove(fa)
     ok(perl.symlink(fb, fa), 'symlink creates a symbolic link')
+    ok(perl.filetest('l', fa) and not perl.filetest('l', fb), '-l is true for a symlink only')
     -- Windows has no realpath(3) (Cwd.pm does not resolve NTFS reparse
     -- points there either, see perl.lua's abs_path): abs_path(fa) stays
     -- fa's own absolute path, not fb's; only POSIX resolves the symlink
@@ -836,6 +837,13 @@ do
         ok(perl.binmode(f, ':crlf') == true, "binmode(FILEHANDLE, ':crlf') succeeds")
         f:close()
     end
+    -- -l tests the link itself (lstat): a dangling symlink is a link, but
+    -- -e (stat, following it) finds nothing -- ExifTool::Exists relies on
+    -- this to refuse writing through a dangling link
+    os.remove(fb)
+    ok(perl.filetest('l', fa), '-l is true for a dangling symlink')
+    ok(not perl.filetest('e', fa), '-e is false for a dangling symlink')
+    ok(not perl.filetest('l', fb), '-l is false for a missing file')
     os.remove(fa); os.remove(fb)
     is(require('lfs').currentdir(), perl.abs_path('.'), "abs_path('.') is the current directory")
     -- (values from Perl's Cwd::abs_path: a missing last component is

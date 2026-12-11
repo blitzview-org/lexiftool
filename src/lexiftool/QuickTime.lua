@@ -86,6 +86,9 @@
 --               Upstream oddities carried verbatim: the TimeZone PrintConvInv
 --               of the MetaData table has a stray quote after its regex, so it
 --               never compiles upstream; the port raises the same error.
+--               Upstream bug not reproduced: ParseAlternatives (verbose only)
+--               reads the 'altr' entity IDs after the entity count, where
+--               upstream starts one field early (doc/differences.md).
 --------------------------------------------------------------------------------
 
 local ExifTool = require('lexiftool')
@@ -162,6 +165,7 @@ local ProcessKenwood, ProcessRIFFTrailer, ProcessTTAD, ProcessNMEA, ProcessGPSLo
 local ProcessGarminGPS, SaveMetaKeys
 -- ++^^^^^^^^^^^^++
 local ParseItemLocation, ParseContentDescribes, ParseItemInfoEntry, ParseItemPropAssoc
+local ParseAlternatives
 local FixWrongFormat, GetMatrixStructure, ConvertISO6709, ConvInvISO6709, ConvertChapterList
 local PrintChapter, PrintGPSCoordinates, PrintInvGPSCoordinates, UnpackLang, WriteKeys
 local WriteQuickTime, WriteMOV, WriteNextbase, GetLangInfo, CheckQTValue -- luacheck: ignore 231
@@ -747,15 +751,6 @@ QuickTime.Main = {
                 ByteOrder = 'Little-endian',
             },
         }, {
-            Name = 'LigoGPSInfo',
-            Condition = valueCondition(function(self, val) return isMatch(val, [[^LIGOGPSINFO\0]]) and truthy(self.OPTIONS.ExtractEmbedded) end),
-            SubDirectory = {
-                TagTable = 'lexiftool.QuickTimeStream.Stream',
-                ProcessProc = function(...) return require('lexiftool.LigoGPS').ProcessLigoGPS(...) end,
-            },
-        }, {
-            -- (upstream lists PreviewImage after the unconditional Skip, where it is
-            -- never reached; here it goes ahead of Skip -- doc/differences.md)
             Name = 'PreviewImage', -- (found in  DuDuBell M1 dashcam MOV files)
             Groups = { [2] = 'Preview' },
             Condition = valueCondition(function(_self, val) return isMatch(val, [[^.{12}\xff\xd8\xff]]) end),
@@ -765,6 +760,13 @@ QuickTime.Main = {
                 if length(val) < len + 12 then return nil end
                 return substr(val, 12, len)
             end,
+        }, {
+            Name = 'LigoGPSInfo',
+            Condition = valueCondition(function(self, val) return isMatch(val, [[^LIGOGPSINFO\0]]) and truthy(self.OPTIONS.ExtractEmbedded) end),
+            SubDirectory = {
+                TagTable = 'lexiftool.QuickTimeStream.Stream',
+                ProcessProc = function(...) return require('lexiftool.LigoGPS').ProcessLigoGPS(...) end,
+            },
         }, {
             Name = 'Skip',
             RawConv = function(self, val)
@@ -3210,12 +3212,15 @@ QuickTime.Meta = {
 QuickTime.GroupsList = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     GROUPS = { [2] = 'Video' },
-    -- altr - seen "00 00 00 00 00 00 00 41 00 00 00 02 00 00 00 42 00 00 00 2e"
     ster = {
         Name = 'StereoImage',
         SubDirectory = { TagTable = 'lexiftool.QuickTime.StereoImage' },
-    }
-    -- altr - alternative entity grouping (1.group id, 2.# entities, 3-N.entity ID's)
+    },
+    altr = {
+        Name = 'Alternatives',
+        RawConv = function(self, val) return ParseAlternatives(val, self) end,
+        Notes = 'parsed in verbose mode, but not extracted as a tag',
+    },
 }
 
 -- Stereo image info
@@ -9519,6 +9524,7 @@ function ParseItemLocation(val, et)
     local nlen = (siz >> 8) & 0x0f
     local nbas = (siz >> 4) & 0x0f
     local nind = siz & 0x0f
+    et:VPrint(1, et.INDENT .. '  Byte sizes: base=' .. nbas .. ', offset=' .. noff .. ', len=' .. nlen .. ', idx=' .. nind .. '\n')
     if ver < 2 then
         num_ = Get16u(val, 6)
         pos = 8
@@ -9559,12 +9565,14 @@ function ParseItemLocation(val, et)
             extent_length, pos = QuickTime.GetVarInt(val, pos, nlen)
             if extent_length == nil then return nil end
             if truthy(verbose) then
+                local idx = extent_index ~= nil and sprintf(' idx=0x%x', extent_index) or ''
                 et:VPrint(1, et.INDENT .. '  Item ' .. id .. ': const_meth=',
                     items[id].ConstructionMethod ~= nil and items[id].ConstructionMethod or '',
-                    sprintf(' base=0x%x offset=0x%x len=0x%x\n', items[id].BaseOffset,
+                    sprintf(' base=0x%x offset=0x%x len=0x%x' .. idx .. '\n', items[id].BaseOffset,
                         extent_offset, extent_length))
             end
             extents[#extents + 1] = { extent_index, extent_offset, extent_length, nlen, pos - nlen }
+            if nlen == 0 then break end -- can only be 1 item with the full extent
         end
         -- save item location information keyed on 1-based item ID:
         items[id].Extents = extents
@@ -9728,6 +9736,25 @@ function ParseItemPropAssoc(val, et)
     return nil
 end
 QuickTime.ParseItemPropAssoc = ParseItemPropAssoc
+
+--------------------------------------------------------------------------------
+-- Parse alternatives (altr) box for verbose output
+-- Inputs: 0) altr data, 1) ExifTool ref
+-- Returns: undef
+function ParseAlternatives(val, et)
+    if not (truthy(et.OPTIONS.Verbose) and length(val) > 12) then return nil end
+    local num_ = Get32u(val, 8)
+    -- (upstream reads the entity IDs from 8, the entity count's own offset, and
+    --  checks the length against it; the IDs follow the count at 12 --
+    --  doc/differences.md)
+    if 12 + 4 * num_ > length(val) then return nil end
+    local id = Get32u(val, 4)
+    local alt = { }
+    for i = 0, num_ - 1 do alt[#alt + 1] = Get32u(val, 12 + 4 * i) end
+    et:VPrint(1, et.INDENT .. '  Group ' .. id .. ' alternatives: ' .. join(' ', alt) .. '\n')
+    return nil
+end
+QuickTime.ParseAlternatives = ParseAlternatives
 
 --------------------------------------------------------------------------------
 -- Process item information now
