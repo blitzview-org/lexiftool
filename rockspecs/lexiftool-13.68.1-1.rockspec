@@ -1,5 +1,5 @@
 package = "lexiftool"
-version = "13.65.1-1"
+version = "13.68.1-1"
 local versionNumber = version:gsub("^(.*)-.-$", "%1")
 source = {
   url = "https://github.com/blitzview-org/lexiftool/archive/v"..versionNumber..".zip",
