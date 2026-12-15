@@ -79,7 +79,8 @@
 local ExifTool = require('lexiftool')
 local valueCondition = ExifTool.valueCondition
 local startBase = ExifTool.startBase
-local Writer = require('lexiftool.Writer')
+-- (Writer.pl's routines, loaded on first use like upstream's AUTOLOAD)
+local function Writer() return require('lexiftool.Writer') end
 local Exif = require('lexiftool.Exif')
 local Minolta = require('lexiftool.Minolta')
 local perl = require('lexiftool.perl')
@@ -107,6 +108,7 @@ local num = perl.num
 local int = perl.int
 local str = perl.str
 local truthy = perl.truthy
+local exp = perl.exp
 local Get8u = ExifTool.Get8u
 local Get16u = ExifTool.Get16u
 local Get32u = ExifTool.Get32u
@@ -766,8 +768,8 @@ local afPoints99M2 = {
 local binaryDataAttrs = function(t)
     for k, v in pairs {
         PROCESS_PROC = ExifTool.ProcessBinaryData,
-        WRITE_PROC = Writer.WriteBinaryData,
-        CHECK_PROC = Writer.CheckBinaryData,
+        WRITE_PROC = ExifTool.WriteBinaryData,
+        CHECK_PROC = ExifTool.CheckBinaryData,
         WRITABLE = 1,
         FIRST_ENTRY = 0,
     } do t[k] = v end
@@ -3407,14 +3409,14 @@ Sony.FocusInfo = binaryDataAttrs {
     },
     [0x6d] = {
         Name = 'ISOSetting',
-        ValueConv = function(_self, val) if truthy(val) then return math.exp((val / 8 - 6) * perl.log(2)) * 100 end return val end,
+        ValueConv = function(_self, val) if truthy(val) then return exp((val / 8 - 6) * perl.log(2)) * 100 end return val end,
         ValueConvInv = function(_self, val) if truthy(val) then return 8 * (perl.log(val / 100) / perl.log(2) + 6) end return val end,
         PrintConv = function(_self, val) if truthy(val) then return sprintf('%.0f', val) end return 'Auto' end,
         PrintConvInv = function(_self, val) if matches(val, [[(?i)auto]]) then return 0 end return val end,
     },
     [0x6f] = {
         Name = 'ISO',
-        ValueConv = function(_self, val) if truthy(val) then return math.exp((val / 8 - 6) * perl.log(2)) * 100 end return val end,
+        ValueConv = function(_self, val) if truthy(val) then return exp((val / 8 - 6) * perl.log(2)) * 100 end return val end,
         ValueConvInv = function(_self, val) if truthy(val) then return 8 * (perl.log(val / 100) / perl.log(2) + 6) end return val end,
         PrintConv = function(_self, val) if truthy(val) then return sprintf('%.0f', val) end return 'Auto' end,
         PrintConvInv = function(_self, val) if matches(val, [[(?i)auto]]) then return 0 end return val end,
@@ -3835,7 +3837,7 @@ Sony.MoreSettings = binaryDataAttrs {
         Name = 'ISO',
         Condition = function(self) return matches(self.Model, [[^DSLR-(A450|A500|A550)]]) ~= nil end,
         Notes = 'A450, A500 and A550',
-        ValueConv = function(_self, val) if truthy(val) then return math.exp((val / 8 - 6) * perl.log(2)) * 100 end return val end,
+        ValueConv = function(_self, val) if truthy(val) then return exp((val / 8 - 6) * perl.log(2)) * 100 end return val end,
         ValueConvInv = function(_self, val) if truthy(val) then return 8 * (perl.log(val / 100) / perl.log(2) + 6) end return val end,
         PrintConv = function(_self, val) if truthy(val) then return sprintf('%.0f', val) end return 'Auto' end,
         PrintConvInv = function(_self, val) if matches(val, [[(?i)auto]]) then return 0 end return val end,
@@ -3881,7 +3883,7 @@ Sony.MoreSettings = binaryDataAttrs {
         Name = 'ISO',
         Condition = function(self) return matches(self.Model, [[^NEX-(3|5|5C)]]) ~= nil end,
         Notes = 'NEX-3/5/5C',
-        ValueConv = function(_self, val) if truthy(val) then return math.exp((val / 8 - 6) * perl.log(2)) * 100 end return val end,
+        ValueConv = function(_self, val) if truthy(val) then return exp((val / 8 - 6) * perl.log(2)) * 100 end return val end,
         ValueConvInv = function(_self, val) if truthy(val) then return 8 * (perl.log(val / 100) / perl.log(2) + 6) end return val end,
         PrintConv = function(_self, val) if truthy(val) then return sprintf('%.0f', val) end return 'Auto' end,
         PrintConvInv = function(_self, val) if matches(val, [[(?i)auto]]) then return 0 end return val end,
@@ -3934,7 +3936,7 @@ Sony.MoreSettings = binaryDataAttrs {
         Name = 'ISO',
         Condition = function(self) return matches(self.Model, [[^DSLR-(A450|A500|A550)]]) == nil end,
         Notes = 'other models except the A450, A500 and A550',
-        ValueConv = function(_self, val) if truthy(val) then return math.exp((val / 8 - 6) * perl.log(2)) * 100 end return val end,
+        ValueConv = function(_self, val) if truthy(val) then return exp((val / 8 - 6) * perl.log(2)) * 100 end return val end,
         ValueConvInv = function(_self, val) if truthy(val) then return 8 * (perl.log(val / 100) / perl.log(2) + 6) end return val end,
         PrintConv = function(_self, val) if truthy(val) then return sprintf('%.0f', val) end return 'Auto' end,
         PrintConvInv = function(_self, val) if matches(val, [[(?i)auto]]) then return 0 end return val end,
@@ -4499,7 +4501,7 @@ Sony.CameraSettings = binaryDataAttrs {
     [0x16] = {
         Name = 'ISOSetting',
         -- 0 indicates 'Auto' (I think)
-        ValueConv = function(_self, val) if truthy(val) then return math.exp((val / 8 - 6) * perl.log(2)) * 100 end return val end,
+        ValueConv = function(_self, val) if truthy(val) then return exp((val / 8 - 6) * perl.log(2)) * 100 end return val end,
         ValueConvInv = function(_self, val) if truthy(val) then return 8 * (perl.log(val / 100) / perl.log(2) + 6) end return val end,
         PrintConv = function(_self, val) if truthy(val) then return sprintf('%.0f', val) end return 'Auto' end,
         PrintConvInv = function(_self, val) if matches(val, [[(?i)auto]]) then return 0 end return val end,
@@ -4965,7 +4967,7 @@ Sony.CameraSettings2 = binaryDataAttrs {
     [0x14] = { -- A330/A380
         Name = 'ISOSetting',
         -- 0 indicates 'Auto' (?)
-        ValueConv = function(_self, val) if truthy(val) then return math.exp((val / 8 - 6) * perl.log(2)) * 100 end return val end,
+        ValueConv = function(_self, val) if truthy(val) then return exp((val / 8 - 6) * perl.log(2)) * 100 end return val end,
         ValueConvInv = function(_self, val) if truthy(val) then return 8 * (perl.log(val / 100) / perl.log(2) + 6) end return val end,
         PrintConv = function(_self, val) if truthy(val) then return sprintf('%.0f', val) end return 'Auto' end,
         PrintConvInv = function(_self, val) if matches(val, [[(?i)auto]]) then return 0 end return val end,
@@ -5246,7 +5248,7 @@ Sony.CameraSettings3 = binaryDataAttrs {
     },
     [0x02] = {
         Name = 'ISOSetting',
-        ValueConv = function(_self, val) if truthy(val) and val < 254 then return math.exp((val / 8 - 6) * perl.log(2)) * 100 end return val end,
+        ValueConv = function(_self, val) if truthy(val) and val < 254 then return exp((val / 8 - 6) * perl.log(2)) * 100 end return val end,
         ValueConvInv = function(_self, val) if truthy(val) and num(val, '!=') ~= 254 then return 8 * (perl.log(val / 100) / perl.log(2) + 6) end return val end,
         PrintConv = {
             OTHER = function(val, inv)
@@ -6207,7 +6209,7 @@ Sony.ShotInfo = binaryDataAttrs {
         Groups = { [2] = 'Time' },
         Shift = 'Time',
         PrintConv = function(self, val) return self:ConvertDateTime(val) end,
-        PrintConvInv = function(self, val) return Writer.InverseDateTime(self, val, 0) end,
+        PrintConvInv = function(self, val) return Writer().InverseDateTime(self, val, 0) end,
     },
     [0x1a] = { Name = 'SonyImageHeight', Format = 'int16u' }, -- #JR
     [0x1c] = { Name = 'SonyImageWidth',  Format = 'int16u' }, -- #JR
@@ -6318,7 +6320,7 @@ local sonyDateTime2010 = spread {
         return pack('vC*', table.unpack(v))
     end,
     PrintConv = function(self, val) return self:ConvertDateTime(val) end,
-    PrintConvInv = function(self, val) return Writer.InverseDateTime(self, val, 0) end,
+    PrintConvInv = function(self, val) return Writer().InverseDateTime(self, val, 0) end,
 }
 local releaseMode2010 = spread {
     Name = 'ReleaseMode3',
@@ -6542,7 +6544,7 @@ local isoSetting2010 = {
 Sony.Tag2010a = { -- #JR
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     FORMAT = 'int8u',
     NOTES = 'Valid for NEX-5N.',
     WRITABLE = 1,
@@ -6579,7 +6581,7 @@ Sony.Tag2010a = { -- #JR
 Sony.Tag2010b = { -- #JR
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     FORMAT = 'int8u',
     NOTES = 'Valid for SLT-A65/A77, NEX-7/VG20E.',
     WRITABLE = 1,
@@ -6647,7 +6649,7 @@ Sony.Tag2010b = { -- #JR
 Sony.Tag2010c = { -- #JR
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     FORMAT = 'int8u',
     NOTES = 'Valid for SLT-A37/A57 and NEX-F3.',
     WRITABLE = 1,
@@ -6713,7 +6715,7 @@ Sony.Tag2010c = { -- #JR
 Sony.Tag2010d = { -- #JR
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     FORMAT = 'int8u',
     NOTES = [[
         Valid for DSC-HX10V/HX20V/HX200V/TX66/TX200V/TX300V/WX50/WX100/WX150, but
@@ -6775,7 +6777,7 @@ Sony.Tag2010d = { -- #JR
 Sony.Tag2010e = { -- #JR
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     FORMAT = 'int8u',
     NOTES = [[
         Valid for SLT-A58/A99, ILCE-3000/3500, NEX-3N/5R/5T/6/VG30E/VG900,
@@ -6971,7 +6973,7 @@ Sony.Tag2010e = { -- #JR
 Sony.Tag2010f = { -- #JR
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     FORMAT = 'int8u',
     NOTES = 'Valid for DSC-RX100M2, DSC-QX10/QX100.',
     WRITABLE = 1,
@@ -7058,7 +7060,7 @@ Sony.Tag2010f = { -- #JR
 Sony.Tag2010g = { -- #JR
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     FORMAT = 'int8u',
     NOTES = [[
         Valid for DSC-HX60V/HX350/HX400V/QX30/RX10/RX100M3/WX220/WX350,
@@ -7199,7 +7201,7 @@ Sony.Tag2010g = { -- #JR
 Sony.Tag2010h = { -- #JR
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     FORMAT = 'int8u',
     NOTES = [[
         Valid for DSC-HX80/HX90V/RX0/RX1RM2/RX10M2/RX10M3/RX100M4/RX100M5/WX500,
@@ -7348,7 +7350,7 @@ Sony.Tag2010h = { -- #JR
 Sony.Tag2010i = { -- #JR
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     FORMAT = 'int8u',
     NOTES = [[
         Valid for ILCE-6100/6400/6600/7C/7M3/7RM3/7RM4/9/9M2, DSC-RX0M2/RX10M4/RX100M6/
@@ -7624,7 +7626,7 @@ Sony.MeterInfo9 = binaryDataAttrs {
 Sony.Tag900b = { -- #JR
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
     -- 0x0000 - always 174 (e)
     [0x0002] = {
@@ -7655,7 +7657,7 @@ Sony.Tag900b = { -- #JR
 Sony.Tag9050a = { -- #JR
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     FORMAT = 'int8u',
     -- luacheck: push ignore 314 (upstream lists NOTES twice; the second one wins, as in Perl)
     NOTES = [[
@@ -7778,7 +7780,7 @@ Sony.Tag9050a = { -- #JR
             return pack('C*', table.unpack(v))
         end,
         PrintConv = function(self, val) return self:ConvertDateTime(val) end,
-        PrintConvInv = function(self, val) return Writer.InverseDateTime(self, val, 0) end,
+        PrintConvInv = function(self, val) return Writer().InverseDateTime(self, val, 0) end,
     },
     [0x0067] = releaseMode2 {
         Name = 'ReleaseMode2',
@@ -7942,7 +7944,7 @@ Sony.Tag9050a = { -- #JR
 Sony.Tag9050b = { -- #JR
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     FORMAT = 'int8u',
     NOTES = [[
         Valid from July 2015 for ILCE-6100/6300/6400/6500/6600/7C/7M3/7RM2/7RM3/7RM4/
@@ -8282,7 +8284,7 @@ Sony.Tag9050b = { -- #JR
 Sony.Tag9050c = { -- #JR
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     FORMAT = 'int8u',
     NOTES = [[
         Valid from July 2020 for ILCE-1/7SM3, ILME-FX3.
@@ -8386,7 +8388,7 @@ Sony.Tag9050c = { -- #JR
 Sony.Tag9050d = { -- #JR
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     FORMAT = 'int8u',
     NOTES = [[
         Valid for ILCE-6700/7CM2/7CR/ZV-E1. Also for ILCE-1M2/7M5/7RM6 when using
@@ -8435,7 +8437,7 @@ Sony.Tag9050d = { -- #JR
 Sony.Tag9400a = { -- #JR
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     FORMAT = 'int8u',
     NOTES = 'Valid for many DSC, NEX and SLT models',
     WRITABLE = 1,
@@ -8519,7 +8521,7 @@ Sony.Tag9400a = { -- #JR
 Sony.Tag9400b = { -- #JR
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     FORMAT = 'int8u',
     NOTES = [[
         Valid for NEX-3N, ILCE-3000/3500, SLT-A58, DSC-WX60, DSC-WX300, DSC-RX100M2,
@@ -8595,7 +8597,7 @@ Sony.Tag9400b = { -- #JR
 Sony.Tag9400c = { -- #JR
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     FORMAT = 'int8u',
     WRITABLE = 1,
     NOTES = [[
@@ -8719,7 +8721,7 @@ Sony.Tag9400c = { -- #JR
 Sony.Tag9401 = { -- #JR
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     FORMAT = 'int8u',
     WRITABLE = 1,
     FIRST_ENTRY = 0,
@@ -8762,7 +8764,7 @@ Sony.ISOInfo = binaryDataAttrs { -- #JR
 Sony.Tag9402 = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     FORMAT = 'int8u',
     WRITABLE = 1,
     FIRST_ENTRY = 0,
@@ -8869,7 +8871,7 @@ Sony.Tag9402 = {
 Sony.Tag9403 = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     FORMAT = 'int8u',
     WRITABLE = 1,
     FIRST_ENTRY = 0,
@@ -8898,7 +8900,7 @@ Sony.Tag9403 = {
 Sony.Tag9404a = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     FORMAT = 'int8u',
     WRITABLE = 1,
     FIRST_ENTRY = 0,
@@ -8918,7 +8920,7 @@ Sony.Tag9404a = {
 Sony.Tag9404b = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     FORMAT = 'int8u',
     WRITABLE = 1,
     FIRST_ENTRY = 0,
@@ -8943,7 +8945,7 @@ Sony.Tag9404b = {
 Sony.Tag9404c = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     FORMAT = 'int8u',
     WRITABLE = 1,
     FIRST_ENTRY = 0,
@@ -8956,7 +8958,7 @@ Sony.Tag9404c = {
 Sony.Tag9405a = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     FORMAT = 'int8u',
     WRITABLE = 1,
     FIRST_ENTRY = 0,
@@ -9036,7 +9038,7 @@ Sony.Tag9405a = {
 Sony.Tag9405b = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     FORMAT = 'int8u',
     WRITABLE = 1,
     FIRST_ENTRY = 0,
@@ -9277,7 +9279,7 @@ Sony.Tag9405b = {
 Sony.Tag9406 = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     FORMAT = 'int8u',
     WRITABLE = 1,
     FIRST_ENTRY = 0,
@@ -9326,7 +9328,7 @@ Sony.Tag9406 = {
 Sony.Tag9406b = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     FORMAT = 'int8u',
     WRITABLE = 1,
     FIRST_ENTRY = 0,
@@ -9369,7 +9371,7 @@ Sony.Tag9406b = {
 Sony.Tag940a = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     FORMAT = 'int8u',
     WRITABLE = 1,
     FIRST_ENTRY = 0,
@@ -9425,7 +9427,7 @@ Sony.Tag940a = {
 Sony.Tag940c = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     FORMAT = 'int8u',
     WRITABLE = 1,
     FIRST_ENTRY = 0,
@@ -9530,7 +9532,7 @@ Sony.Tag940c = {
 Sony.AFInfo = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     FORMAT = 'int8u',
     WRITABLE = 1,
     FIRST_ENTRY = 0,
@@ -9827,7 +9829,7 @@ Sony.AFInfo = {
 Sony.Tag940e = { -- #JR
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     FORMAT = 'int8u',
     FIRST_ENTRY = 0,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Image' },
@@ -10052,7 +10054,7 @@ Sony.AFStatus79 = binaryDataAttrs {
 Sony.Tag9416 = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     FORMAT = 'int8u',
     DATAMEMBER = { 0x00, 0x37 },
     NOTES = [[
@@ -11472,7 +11474,7 @@ function Sony.ProcessMoreInfo(et, dirInfo, tagTablePtr)
                     DirLen   = size,
                 }
                 local subTable = ExifTool.GetTagTable(tagInfo.SubDirectory.TagTable)
-                local val = Writer.WriteDirectory(et, dirInfo_, subTable)
+                local val = Writer().WriteDirectory(et, dirInfo_, subTable)
                 -- update this block in the returned MoreInfo data
                 if val ~= nil then
                     rtnVal = substr(rtnVal, 0, offset_) .. val .. substr(rtnVal, offset_ + size)
@@ -11561,7 +11563,7 @@ function Sony.SetARW(et, valPt)
     return require('lexiftool.WriteExif').ValidateIFD(subdir)
 end
 
-local Write = Writer.Write
+local Write = ExifTool.Write
 
 --------------------------------------------------------------------------------
 -- Finish writing ARW image, patching necessary Sony quirks, etc
@@ -11622,7 +11624,7 @@ function Sony.FinishARW(et, dirInfo, dataPt, imageData)
     if not Write(outfile, header, dataPt:tostring()) then return 'Error writing' end
     -- copy over image data
     if type(imageData) == 'table' then
-        if not Writer.CopyImageData(et, imageData, outfile) then return 'Error copying image data' end
+        if not Writer().CopyImageData(et, imageData, outfile) then return 'Error copying image data' end
     end
     -- write MRW data if necessary
     if truthy(et.MRWDirData) then
@@ -11743,7 +11745,7 @@ function Sony.WriteEnciphered(et, dirInfo, tagTablePtr)
     dirInfo_.DataPt = data
     dirInfo_.DataPos = (dirInfo.DataPos or 0) + dirStart
     dirInfo_.DirStart = 0
-    data = Writer.WriteBinaryData(et, dirInfo_, tagTablePtr)
+    data = Writer().WriteBinaryData(et, dirInfo_, tagTablePtr)
     if changed == et.CHANGED then
         -- nothing changed, so recover original data
         data = substr(dataPt, dirStart, dirLen)
@@ -12002,7 +12004,7 @@ function Sony.ProcessSR2(et, dirInfo, tagTablePtr)
                 if outfile then
                     local fixup = require('lexiftool.Fixup'):new()
                     dirInfo_.Fixup = fixup
-                    result = Writer.WriteDirectory(et, dirInfo_, subTable)
+                    result = Writer().WriteDirectory(et, dirInfo_, subTable)
                     if not truthy(result) then return nil end
                     -- save position of this SubIFD
                     subifdPos[#subifdPos + 1] = length(outfile.value)

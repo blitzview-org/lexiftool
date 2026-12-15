@@ -21,7 +21,7 @@
 --               `CheckCanonCustom`, `ConvertPfn`/`ConvertPfnInv`).
 --               The writers edit a carray copy of the block (upstream's
 --               `\$buff`); the two BinaryData tables carry
---               Writer.CheckBinaryData as CHECK_PROC.
+--               ExifTool.CheckBinaryData as CHECK_PROC.
 --
 --               Array-style ValueConv/PrintConv lists (upstream
 --               `PrintConv => [ ... ]`) are carried as Lua lists, `false` for
@@ -40,6 +40,7 @@ local sprintf = perl.sprintf
 local str = perl.str
 local substr, length = perl.substr, perl.length
 local truthy = perl.truthy
+local exp = perl.exp
 local Get16u, Get32u, Set16u = ExifTool.Get16u, ExifTool.Get32u, ExifTool.Set16u
 local ReadValue = ExifTool.ReadValue
 
@@ -1141,8 +1142,8 @@ CanonCustom.FuncsUnknown = {
 CanonCustom.PersonalFuncs = {
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = function(...) return require('lexiftool.Writer').WriteBinaryData(...) end,
-    CHECK_PROC = function(...) return Writer().CheckBinaryData(...) end,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     NOTES = 'Personal function settings for the EOS-1D.',
     FORMAT = 'int16u',
@@ -1185,8 +1186,8 @@ CanonCustom.PersonalFuncs = {
 CanonCustom.PersonalFuncValues = {
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = function(...) return require('lexiftool.Writer').WriteBinaryData(...) end,
-    CHECK_PROC = function(...) return Writer().CheckBinaryData(...) end,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FORMAT = 'int16u',
     FIRST_ENTRY = 1,
@@ -1197,7 +1198,7 @@ CanonCustom.PersonalFuncValues = {
         Name = 'PF4ExposureTimeMin',
         RawConv = function(_self, val) return val > 0 and val or 0 end,
         ValueConv = function(_self, val)
-            return math.exp(-CanonEv(val * 4) * perl.log(2)) * 1000 / 8
+            return exp(-CanonEv(val * 4) * perl.log(2)) * 1000 / 8
         end,
         ValueConvInv = function(_self, val)
             return require('lexiftool.Canon').CanonEvInv(-perl.log(val * 8 / 1000) / perl.log(2)) / 4
@@ -1209,7 +1210,7 @@ CanonCustom.PersonalFuncValues = {
         Name = 'PF4ExposureTimeMax',
         RawConv = function(_self, val) return val > 0 and val or 0 end,
         ValueConv = function(_self, val)
-            return math.exp(-CanonEv(val * 4) * perl.log(2)) * 1000 / 8
+            return exp(-CanonEv(val * 4) * perl.log(2)) * 1000 / 8
         end,
         ValueConvInv = function(_self, val)
             return require('lexiftool.Canon').CanonEvInv(-perl.log(val * 8 / 1000) / perl.log(2)) / 4
@@ -1221,7 +1222,7 @@ CanonCustom.PersonalFuncValues = {
         Name = 'PF5ApertureMin',
         RawConv = function(_self, val) return val > 0 and val or 0 end,
         ValueConv = function(_self, val)
-            return math.exp(CanonEv(val * 4 - 32) * perl.log(2) / 2)
+            return exp(CanonEv(val * 4 - 32) * perl.log(2) / 2)
         end,
         ValueConvInv = function(_self, val)
             return (require('lexiftool.Canon').CanonEvInv(perl.log(val) * 2 / perl.log(2)) + 32) / 4
@@ -1233,7 +1234,7 @@ CanonCustom.PersonalFuncValues = {
         Name = 'PF5ApertureMax',
         RawConv = function(_self, val) return val > 0 and val or 0 end,
         ValueConv = function(_self, val)
-            return math.exp(CanonEv(val * 4 - 32) * perl.log(2) / 2)
+            return exp(CanonEv(val * 4 - 32) * perl.log(2) / 2)
         end,
         ValueConvInv = function(_self, val)
             return (require('lexiftool.Canon').CanonEvInv(perl.log(val) * 2 / perl.log(2)) + 32) / 4
@@ -1316,11 +1317,11 @@ CanonCustom.Functions2 = {
                 false,
                 -- this may also be set to "H" (Hi6400) -- is this the -1 value I see? - PH
                 function(_self, val)
-                    return val < 2 and val or (val < 1000 and math.exp((val / 8 - 9) * perl.log(2)) * 100 or 0)
+                    return val < 2 and val or (val < 1000 and exp((val / 8 - 9) * perl.log(2)) * 100 or 0)
                 end, -- (educated guess)
                 -- this may also be set to "L" (Lo50) -- is this the 1 value I see? - PH
                 function(_self, val)
-                    return val < 2 and val or (val < 1000 and math.exp((val / 8 - 9) * perl.log(2)) * 100 or 0)
+                    return val < 2 and val or (val < 1000 and exp((val / 8 - 9) * perl.log(2)) * 100 or 0)
                 end, -- (educated guess)
             },
             ValueConvInv = {
@@ -1483,8 +1484,8 @@ CanonCustom.Functions2 = {
             Count = 3,
             ValueConv = {
                 false,
-                function(_self, val) return math.exp(-(val / 8 - 7) * perl.log(2)) end,
-                function(_self, val) return math.exp(-(val / 8 - 7) * perl.log(2)) end,
+                function(_self, val) return exp(-(val / 8 - 7) * perl.log(2)) end,
+                function(_self, val) return exp(-(val / 8 - 7) * perl.log(2)) end,
             },
             ValueConvInv = {
                 false,
@@ -1520,10 +1521,10 @@ CanonCustom.Functions2 = {
             Condition = valueCondition(function(_self, _val, _format, count) return count == 4 end),
             Count = 4,
             ValueConv = {  -- (NC)
-                function(_self, val) return math.exp(-val / (1600 * perl.log(2))) end,
-                function(_self, val) return math.exp(-val / (1600 * perl.log(2))) end,
-                function(_self, val) return math.exp(-val / (1600 * perl.log(2))) end,
-                function(_self, val) return math.exp(-val / (1600 * perl.log(2))) end,
+                function(_self, val) return exp(-val / (1600 * perl.log(2))) end,
+                function(_self, val) return exp(-val / (1600 * perl.log(2))) end,
+                function(_self, val) return exp(-val / (1600 * perl.log(2))) end,
+                function(_self, val) return exp(-val / (1600 * perl.log(2))) end,
             },
             ValueConvInv = {
                 function(_self, val) return perl.int(-perl.log(val) * 1600 * perl.log(2) + 0.5) end,
@@ -1580,8 +1581,8 @@ CanonCustom.Functions2 = {
             Count = 3,
             ValueConv = {
                 false,
-                function(_self, val) return math.exp((val / 8 - 1) * perl.log(2) / 2) end,
-                function(_self, val) return math.exp((val / 8 - 1) * perl.log(2) / 2) end,
+                function(_self, val) return exp((val / 8 - 1) * perl.log(2) / 2) end,
+                function(_self, val) return exp((val / 8 - 1) * perl.log(2) / 2) end,
             },
             ValueConvInv = {
                 false,
@@ -1603,10 +1604,10 @@ CanonCustom.Functions2 = {
             Condition = valueCondition(function(_self, _val, _format, count) return count == 4 end),
             Count = 4,
             ValueConv = {  -- (NC)
-                function(_self, val) return math.exp(val / 2400) end,
-                function(_self, val) return math.exp(val / 2400) end,
-                function(_self, val) return math.exp(val / 2400) end,
-                function(_self, val) return math.exp(val / 2400) end,
+                function(_self, val) return exp(val / 2400) end,
+                function(_self, val) return exp(val / 2400) end,
+                function(_self, val) return exp(val / 2400) end,
+                function(_self, val) return exp(val / 2400) end,
             },
             ValueConvInv = {
                 function(_self, _val)

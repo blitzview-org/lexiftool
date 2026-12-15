@@ -44,7 +44,8 @@ local Exif = require('lexiftool.Exif')
 -- (GPS is required at the point of use, not at the top: a top-level require
 --  would load it for every file that loads this module, and
 --  BuildCompositeTags derives its worklist from `package.loaded`)
-local Shift = require('lexiftool.Shift')
+-- (Shift.pl, which upstream's ShiftTime call reaches through AUTOLOAD)
+local function Shift() return require('lexiftool.Shift') end
 local perl = require('lexiftool.perl')
 local substr = perl.substr
 local unpack = perl.unpack
@@ -826,7 +827,7 @@ Parrot.Composite = {
             local sign = ''
             if diff < 0 then sign = '-' diff = -diff end
             time = time .. '.000'   -- add decimal seconds
-            time = Shift.ShiftTime(time, sign .. '0:0:' .. diff) or time   -- (unchanged on error)
+            time = Shift().ShiftTime(time, sign .. '0:0:' .. diff) or time   -- (unchanged on error)
             return time .. 'Z'
         end,
         PrintConv = function(self, val) return self:ConvertDateTime(val) end,

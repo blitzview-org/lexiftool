@@ -18,7 +18,11 @@
 --               (PanasonicRaw's JpgFromRaw), and its SubDirectory entries are
 --               how Writer's LoadAllTables reaches JFIF, APP12::Ducky,
 --               CanonVRD and the rest.  `yCbCrSubSampling` and `SOF` live in
---               ExifTool.pm upstream and are kept here.
+--               ExifTool.pm upstream, and so they do here: lexiftool.lua
+--               defines them (ExifTool.JPEG, which GetTagTable resolves
+--               'lexiftool.JPEG.SOF' to) and this module only carries them
+--               under its name -- reading a JPEG does not load this module,
+--               as upstream does not load JPEG.pm.
 --------------------------------------------------------------------------------
 
 local ExifTool = require('lexiftool')
@@ -427,51 +431,12 @@ JPEG.HDRGainInfo = {
     },
 }
 
--- JPEG yCbCrSubSampling lookup (%Image::ExifTool::JPEG::yCbCrSubSampling)
-JPEG.yCbCrSubSampling = {
-    ['1 1'] = 'YCbCr4:4:4 (1 1)', -- #PH
-    ['2 1'] = 'YCbCr4:2:2 (2 1)', -- #14 in Exif.pm
-    ['2 2'] = 'YCbCr4:2:0 (2 2)', -- #14 in Exif.pm
-    ['4 1'] = 'YCbCr4:1:1 (4 1)', -- #14 in Exif.pm
-    ['4 2'] = 'YCbCr4:1:0 (4 2)', -- #PH
-    ['1 2'] = 'YCbCr4:4:0 (1 2)', -- #PH
-    ['1 4'] = 'YCbCr4:4:1 (1 4)', -- #JD
-    ['2 4'] = 'YCbCr4:2:1 (2 4)', -- #JD
-}
-
--- JPEG SOF (start of frame) tags
--- (ref http://www.w3.org/Graphics/JPEG/itu-t81.pdf)
-JPEG.SOF = {
-    GROUPS = { [0] = 'File', [1] = 'File', [2] = 'Image' },
-    NOTES = 'This information is extracted from the JPEG Start Of Frame segment.',
-    VARS = { ID_FMT = 'none' }, -- tag ID's aren't meaningful for these tags
-    EncodingProcess = {
-        PrintHex = 1,
-        PrintConv = {
-            [0x0] = 'Baseline DCT, Huffman coding',
-            [0x1] = 'Extended sequential DCT, Huffman coding',
-            [0x2] = 'Progressive DCT, Huffman coding',
-            [0x3] = 'Lossless, Huffman coding',
-            [0x5] = 'Sequential DCT, differential Huffman coding',
-            [0x6] = 'Progressive DCT, differential Huffman coding',
-            [0x7] = 'Lossless, Differential Huffman coding',
-            [0x9] = 'Extended sequential DCT, arithmetic coding',
-            [0xa] = 'Progressive DCT, arithmetic coding',
-            [0xb] = 'Lossless, arithmetic coding',
-            [0xd] = 'Sequential DCT, differential arithmetic coding',
-            [0xe] = 'Progressive DCT, differential arithmetic coding',
-            [0xf] = 'Lossless, differential arithmetic coding',
-        },
-    },
-    BitsPerSample = {},
-    ImageHeight = {},
-    ImageWidth = {},
-    ColorComponents = {},
-    YCbCrSubSampling = {
-        Notes = 'calculated from components table',
-        PrintConv = JPEG.yCbCrSubSampling,
-    },
-}
+-- (%Image::ExifTool::JPEG::yCbCrSubSampling and %Image::ExifTool::JPEG::SOF
+--  are defined in ExifTool.pm upstream, "to avoid overhead of loading JPEG
+--  module" -- lexiftool.lua's ExifTool.JPEG; they are this module's package
+--  hashes all the same)
+JPEG.yCbCrSubSampling = ExifTool.JPEG.yCbCrSubSampling
+JPEG.SOF = ExifTool.JPEG.SOF
 
 -- JPS APP3 segment (ref http://paulbourke.net/stereographics/stereoimage/)
 JPEG.JPS = {

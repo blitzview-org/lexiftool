@@ -138,6 +138,7 @@ local perlStr = perl.str
 local perlTruthy = perl.truthy
 local lc, uc = perl.lc, perl.uc
 local int, substr = perl.int, perl.substr
+local abs, sqrt, sin, cos, atan2 = perl.abs, perl.sqrt, perl.sin, perl.cos, perl.atan2
 
 local VERSION = '1.11'  -- (this is the module version number, not the database version)
 
@@ -766,8 +767,8 @@ function Geolocation.Geolocate(arg, opts)
             if #coords == 0 then
                 local c1, _, c3, c4, _, c6 = perl.matches(a, [[(?i)^([-+]?\d+(?:\.\d+)?) *(([NS])[A-Z]*)? +([-+]?\d+(?:\.\d+)?) *(([EW])[A-Z]*)?]])
                 local lat, lon = c1, c4
-                if perlTruthy(c3) and uc(c3) == 'S' then lat = -math.abs(perl.num(lat, 'abs')) end
-                if perlTruthy(c6) and uc(c6) == 'W' then lon = -math.abs(perl.num(lon, 'abs')) end
+                if perlTruthy(c3) and uc(c3) == 'S' then lat = -abs(lat) end
+                if perlTruthy(c6) and uc(c6) == 'W' then lon = -abs(lon) end
                 coords[#coords + 1] = lat
                 coords[#coords + 1] = lon
             end
@@ -932,10 +933,11 @@ function Geolocation.Geolocate(arg, opts)
         minDistU = pi
         minDistC = 0x200000
     end
-    -- luacheck: push ignore 211
-    local cos = math.cos(lat * pi / 180) -- cosine factor for longitude distances
+    -- luacheck: push ignore 211 431
+    do local cos = cos(lat * pi / 180) end -- cosine factor for longitude distances
     -- luacheck: pop
-    -- (upstream computes $cos here and never reads it -- kept for parity)
+    -- (upstream computes $cos here and never reads it -- kept for parity; the
+    --  block ends the local before it hides the cos() below)
 
     -- reduce lat/lon to the range 0-0x100000
     lat = int((lat + 90)  / 180 * 0x100000 + 0.5) & 0xfffff
@@ -964,7 +966,7 @@ function Geolocation.Geolocate(arg, opts)
     -- step backward then forward through database to find nearest city
     local inc, endN, n = -1, -1, n0 + 1
     local p0, t0 = lat * pi / 0x100000 - pi / 2, lon * pi / 0x080000 - pi
-    local cp0 = math.cos(p0)
+    local cp0 = cos(p0)
     local matches, rtnList, dist = {}, {}, {}
 
     while true do
@@ -979,7 +981,7 @@ function Geolocation.Geolocate(arg, opts)
         local lt, f, ln = perl.unpack('nCn', entry)
         lt = (lt << 4) | (f >> 4)
         -- searched far enough if latitude alone is further than best distance
-        if math.abs(lt - lat) > minDistC then
+        if abs(lt - lat) > minDistC then
             n = endN - inc
             goto nextCity
         end
@@ -990,9 +992,9 @@ function Geolocation.Geolocate(arg, opts)
         do
             -- calculate great circle distance to this city on unit sphere
             local p1, t1 = lt * pi / 0x100000 - pi / 2, ln * pi / 0x080000 - pi
-            local sp, st = math.sin((p1 - p0) / 2), math.sin((t1 - t0) / 2)
-            local a = sp * sp + cp0 * math.cos(p1) * st * st
-            local distU = math.atan(math.sqrt(a), math.sqrt(1 - a)) -- distance on unit sphere
+            local sp, st = sin((p1 - p0) / 2), sin((t1 - t0) / 2)
+            local a = sp * sp + cp0 * cos(p1) * st * st
+            local distU = atan2(sqrt(a), sqrt(1 - a)) -- distance on unit sphere
             if distU > minDistU then goto nextCity end
             matchParms = { i, p1, t1, distU }
             if num <= 1 then
@@ -1033,8 +1035,8 @@ function Geolocation.Geolocate(arg, opts)
         -- calculate distance in km and bearing to matching city
         local ii, p1, t1, distU = matchParms[1], matchParms[2], matchParms[3], matchParms[4]
         local km = sprintf('%.2f', 2 * earthRadius * distU)
-        local be = math.atan(math.sin(t1 - t0) * math.cos(p1 - p0),
-                             cp0 * math.sin(p1) - math.sin(p0) * math.cos(p1) * math.cos(t1 - t0))
+        local be = atan2(sin(t1 - t0) * cos(p1 - p0),
+                             cp0 * sin(p1) - sin(p0) * cos(p1) * cos(t1 - t0))
         be = int(be * 180 / pi + 360.5) % 360 -- convert from radians to integer degrees
         rtnList[#rtnList + 1] = ii
         dist[#dist + 1] = { km, be }

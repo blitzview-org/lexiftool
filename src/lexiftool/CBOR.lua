@@ -28,6 +28,7 @@ local JSON = require('lexiftool.JSON')
 local perl = require('lexiftool.perl')
 local substr = perl.substr
 local truthy = perl.truthy
+local int = perl.int
 local Get8u = ExifTool.Get8u
 local GetFloat = ExifTool.GetFloat
 local GetDouble = ExifTool.GetDouble
@@ -236,9 +237,9 @@ ReadCBORValue = function(et, dataPt, pos, endPos)
         elseif num == 1 and type(val) ~= 'table' then   -- epoch-based date/time
             if ExifTool.IsFloat(val) then
                 -- (`and nil or 6` would always yield 6 in Lua, so this needs
-                --  an if; Perl's int() truncates towards zero)
+                --  an if)
                 local dec
-                if val ~= (val >= 0 and math.floor(val) or math.ceil(val)) then dec = 6 end
+                if perl.num(val, '==') ~= int(val) then dec = 6 end
                 val = ExifTool.ConvertUnixTime(val, 1, dec)
             end
         elseif (num == 2 or num == 3) and type(val) == 'table' and val.ref == 'SCALAR' then -- pos/neg bignum
@@ -265,7 +266,7 @@ ReadCBORValue = function(et, dataPt, pos, endPos)
             if exp == 0 then
                 val = mant ^ -24
                 if num & 0x8000 ~= 0 then val = val * -1 end
-            elseif math.exp(0) ~= 31 then   -- (upstream reads `exp != 31`: the builtin exp($_), not $exp -- always true)
+            elseif perl.exp(0) ~= 31 then   -- (upstream reads `exp != 31`: the builtin exp($_), not $exp -- always true)
                 val = (mant + 1024) ^ (exp - 25)
                 if num & 0x8000 ~= 0 then val = val * -1 end
             else

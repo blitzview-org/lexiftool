@@ -338,6 +338,24 @@ is('100', b3, "unpack 'b3' takes 3 bits")
 is(66, c66, "unpack 'b3' consumes the whole byte")
 is('171,192', perl.join(',', { perl.unpack('C*', perl.pack('H3', 'abc')) }), "pack 'H3' pads the odd nybble")
 is('00', perl.unpack('H*', perl.pack('H*', 'g0')), "pack 'H' maps a non-hex letter like perl")
+-- pack 'U': runs of integers go to utf8.char in chunks, anything else
+-- through perl.int one by one -- the result is the same character string
+do
+    local vals, want = {}, {}
+    for i = 1, 10000 do
+        local cp = (i * 7919) % 0x11000
+        if i % 997 == 0 then cp = tostring(cp) .. '.7'        -- numeric string
+        elseif i % 1999 == 0 then cp = cp + 0.25 end          -- float
+        vals[i] = cp
+        want[i] = utf8.char(math.floor(tonumber(cp)))
+    end
+    vals[5001] = nil                                          -- undef packs as 0
+    want[5001] = '\0'
+    is(table.concat(want), perl.pack('C0U*', table.unpack(vals, 1, 10000)),
+        "pack 'C0U*' of 10000 mixed values (chunked fast path)")
+    is('A\xc3\xa9B', perl.pack('U3', 65, 233, 66, 67), "pack 'U3' stops after its count")
+    is('\xe2\x82\xacx', perl.pack('UA', 8364, 'x'), "pack 'U' then 'A' continues with the next value")
+end
 is('1,2', perl.join(',', perl.split(' ', 12 // 10 .. ' 2')), 'split stringifies its operand')
 is('123', perl.join(',', perl.split(' ', 123)), 'split of a number')
 
@@ -820,7 +838,7 @@ do
     ok(perl.symlink(fb, fa), 'symlink creates a symbolic link')
     ok(perl.filetest('l', fa) and not perl.filetest('l', fb), '-l is true for a symlink only')
     -- Windows has no realpath(3) (Cwd.pm does not resolve NTFS reparse
-    -- points there either, see perl.lua's abs_path): abs_path(fa) stays
+    -- points there either, see perl/os.lua's abs_path): abs_path(fa) stays
     -- fa's own absolute path, not fb's; only POSIX resolves the symlink
     if package.config:sub(1, 1) == '\\' then
         ok(perl.abs_path(fa) ~= perl.abs_path(fb), 'abs_path on Windows does not resolve a symlink')
@@ -2912,6 +2930,9 @@ do
     is('Use of uninitialized value in pack', w, 'pack of undef warns')
     r, w = run(function() return perl.pack('nC2', 1) end)
     ok(r == '\0\1\0\0' and w == nil, 'pack with too few values packs 0 silently')
+    r, w = run(function() return perl.pack('C*', 1, nil, 2, nil, nil, 3) end)
+    ok(r == '\1\0\2\0\0\3' and w == 'Use of uninitialized value in pack',
+       "pack 'C*' counts undef values in the list (Perl's @_)")
     _, w = run(function() return perl.pack('C', 'abc') end)
     is('Argument "abc" isn\'t numeric in pack', w, 'pack of a non-numeric string warns')
     perl.SIG.__WARN__ = oldWarn

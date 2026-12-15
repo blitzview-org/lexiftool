@@ -17,6 +17,7 @@
 local ExifTool = require('lexiftool')
 local sprintf = require('lexiftool.perl').sprintf
 local lt = require('lexiftool.perl').lt
+local int = require('lexiftool.perl').int
 
 local DV = {}
 
@@ -108,7 +109,7 @@ DV.Main = {
     TotalBitrate = { PrintConv = function(_self, val) return ExifTool.ConvertBitrate(val) end },
     VideoFormat = {},
     VideoScanType = {},
-    FrameRate = { PrintConv = function(_self, val) return math.floor(val * 1000 + 0.5) / 1000 end },
+    FrameRate = { PrintConv = function(_self, val) return int(val * 1000 + 0.5) / 1000 end },
     AspectRatio = {},
     Colorimetry = {},
     AudioChannels = { Groups = { [2] = 'Audio' } },

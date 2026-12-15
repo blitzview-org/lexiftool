@@ -15,13 +15,14 @@
 --               upstream order (tables mechanically extracted from the Perl).
 --               PROCESS_PROC/WRITE_PROC of `Main` are `false` placeholders
 --               filled in after the subs at the bottom of the file.
---               CHECK_PROC => CheckBinaryData is Writer.CheckBinaryData.
+--               CHECK_PROC => CheckBinaryData is ExifTool.CheckBinaryData.
 --               The `%Image::ExifTool::NikonCapture::Main` CHECK_PROC
 --               (Exif::CheckExif) is reached through WriteExif.
 --------------------------------------------------------------------------------
 
 local ExifTool = require('lexiftool')
-local Writer = require('lexiftool.Writer')
+-- (Writer.pl's routines, loaded on first use like upstream's AUTOLOAD)
+local function Writer() return require('lexiftool.Writer') end
 local perl = require('lexiftool.perl')
 local substr = perl.substr
 local sprintf = perl.sprintf
@@ -273,8 +274,8 @@ NikonCapture.Main = {
 
 NikonCapture.UnsharpData = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FORMAT = 'int8u',
     FIRST_ENTRY = 0,
@@ -301,8 +302,8 @@ NikonCapture.UnsharpData = {
 
 NikonCapture.DLightingHS = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FORMAT = 'int32u',
     FIRST_ENTRY = 0,
@@ -313,8 +314,8 @@ NikonCapture.DLightingHS = {
 
 NikonCapture.DLightingHQ = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FORMAT = 'int32u',
     FIRST_ENTRY = 0,
@@ -326,8 +327,8 @@ NikonCapture.DLightingHQ = {
 
 NikonCapture.ColorBoost = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FORMAT = 'int8u',
     FIRST_ENTRY = 0,
@@ -347,8 +348,8 @@ NikonCapture.ColorBoost = {
 
 NikonCapture.WBAdjData = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FORMAT = 'int8u',
     FIRST_ENTRY = 0,
@@ -415,8 +416,8 @@ NikonCapture.WBAdjData = {
 
 NikonCapture.PhotoEffects = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FORMAT = 'int8u',
     FIRST_ENTRY = 0,
@@ -446,8 +447,8 @@ NikonCapture.PhotoEffects = {
 
 NikonCapture.Brightness = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FORMAT = 'int8u',
     FIRST_ENTRY = 0,
@@ -466,8 +467,8 @@ NikonCapture.Brightness = {
 
 NikonCapture.NoiseReduction = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FORMAT = 'int8u',
     FIRST_ENTRY = 0,
@@ -522,8 +523,8 @@ NikonCapture.NoiseReduction = {
 
 NikonCapture.CropData = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FORMAT = 'int8u',
     FIRST_ENTRY = 0,
@@ -594,8 +595,8 @@ NikonCapture.CropData = {
 
 NikonCapture.PictureCtrl = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FORMAT = 'int8u',
     FIRST_ENTRY = 0,
@@ -644,8 +645,8 @@ NikonCapture.PictureCtrl = {
 
 NikonCapture.RedEyeData = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FORMAT = 'int8u',
     FIRST_ENTRY = 0,
@@ -662,8 +663,8 @@ NikonCapture.RedEyeData = {
 
 NikonCapture.Exposure = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FORMAT = 'int8u',
     FIRST_ENTRY = 0,
@@ -701,8 +702,8 @@ NikonCapture.Exposure = {
 
 NikonCapture.HighlightData = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FORMAT = 'int8s',
     FIRST_ENTRY = 0,
@@ -750,7 +751,7 @@ function NikonCapture.WriteNikonCapture(et, dirInfo, tagTablePtr)
     end
     local outBuff = ''
     local pos
-    local newTags = Writer.GetNewTagInfoHash(et, tagTablePtr)
+    local newTags = Writer().GetNewTagInfoHash(et, tagTablePtr)
     local dirEnd = dirStart + dirLen
 
     -- loop through all entries in the Nikon Capture data
@@ -775,17 +776,17 @@ function NikonCapture.WriteNikonCapture(et, dirInfo, tagTablePtr)
                 local oldSetting = et:Options('IgnoreMinorErrors')
                 if matches(tagInfo.Name, 'IPTC') then et:Options('IgnoreMinorErrors', 1) end
                 -- rewrite the directory
-                newVal = Writer.WriteDirectory(et, subdirInfo, subTable)
+                newVal = Writer().WriteDirectory(et, subdirInfo, subTable)
                 -- restore our original options
                 et:Options('IgnoreMinorErrors', oldSetting)
             elseif newTags[tagID] then
                 -- get new value for this tag if we are writing it
                 local format = tagInfo.Format or tagInfo.Writable
                 local oldVal = ReadValue(dataPt, pos + 22, format, 1, size)
-                local nvHash = Writer.GetNewValueHash(et, tagInfo)
-                if Writer.IsOverwriting(et, nvHash, oldVal) then
-                    local val = Writer.GetNewValue(et, tagInfo)
-                    if val ~= nil then newVal = Writer.WriteValue(val, tagInfo.Writable) end
+                local nvHash = Writer().GetNewValueHash(et, tagInfo)
+                if Writer().IsOverwriting(et, nvHash, oldVal) then
+                    local val = Writer().GetNewValue(et, tagInfo)
+                    if val ~= nil then newVal = Writer().WriteValue(val, tagInfo.Writable) end
                     if newVal ~= nil and length(newVal) > 0 then
                         et.CHANGED = (et.CHANGED or 0) + 1
                     else

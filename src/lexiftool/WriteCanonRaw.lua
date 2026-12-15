@@ -28,7 +28,8 @@
 --------------------------------------------------------------------------------
 
 local ExifTool = require('lexiftool')   -- (upstream `package Image::ExifTool::CanonRaw`, Image::ExifTool's subs)
-local Writer = require('lexiftool.Writer')
+-- (Writer.pl's routines, loaded on first use like upstream's AUTOLOAD)
+local function Writer() return require('lexiftool.Writer') end
 local perl = require('lexiftool.perl')
 local print = perl.print
 local length = perl.length
@@ -46,9 +47,9 @@ local Set16u = ExifTool.Set16u
 local Set32u = ExifTool.Set32u
 local GetByteOrder, SetByteOrder = ExifTool.GetByteOrder, ExifTool.SetByteOrder
 local ReadValue = ExifTool.ReadValue
-local WriteValue = Writer.WriteValue
+local WriteValue = ExifTool.WriteValue
 local GetTagTable = ExifTool.GetTagTable
-local Write = Writer.Write
+local Write = ExifTool.Write
 
 local CanonRaw = require('lexiftool.CanonRaw')  -- (upstream `package Image::ExifTool::CanonRaw`)
 local crwTagFormat = CanonRaw.crwTagFormat      -- (upstream `use vars qw(%crwTagFormat)`)
@@ -220,7 +221,7 @@ local function CheckCanonRaw(et, tagInfo, valPtr)
             local tagType = (tagInfo.TagID >> 8) & 0x38
             format = crwTagFormat[tagType]
         end
-        if truthy(format) then return Writer.CheckValue(valPtr, format, count) end
+        if truthy(format) then return Writer().CheckValue(valPtr, format, count) end
     end
     return nil
 end
@@ -253,7 +254,7 @@ local function WriteCR2(et, dirInfo, tagTablePtr)
 
     -- CR2 has a 16-byte header
     dirInfo.NewDataPos = 16
-    local newData = Writer.WriteDirectory(et, dirInfo, tagTablePtr)
+    local newData = Writer().WriteDirectory(et, dirInfo, tagTablePtr)
     if newData == nil then return 0 end
     if not truthy(dirInfo.LastIFD) then
         et:Error("CR2 image IFD may not be deleted")
@@ -272,7 +273,7 @@ local function WriteCR2(et, dirInfo, tagTablePtr)
 
         -- copy over image data now if necessary
         if type(dirInfo.ImageData) == 'table' then
-            if not truthy(Writer.CopyImageData(et, dirInfo.ImageData, outfile)) then return 0 end
+            if not truthy(Writer().CopyImageData(et, dirInfo.ImageData, outfile)) then return 0 end
             dirInfo.ImageData = nil
         end
     end
@@ -327,7 +328,7 @@ function WriteCanonRaw.WriteCanonRaw(et, dirInfo, tagTablePtr)
     local newDir = carray.new('char')
 
     -- get hash of new information keyed by tagID
-    local newTags = Writer.GetNewTagInfoHash(et, tagTablePtr)
+    local newTags = Writer().GetNewTagInfoHash(et, tagTablePtr)
 
     -- generate list of tags to add or delete (currently, we only allow JpgFromRaw
     -- and ThumbnailImage, to be added or deleted from the root CanonRaw directory)
@@ -410,7 +411,7 @@ function WriteCanonRaw.WriteCanonRaw(et, dirInfo, tagTablePtr)
                     OutFile  = outfile,
                     OutPos   = outPos,
                 }
-                local result = Writer.WriteDirectory(et, subdirInfo, tagTablePtr)
+                local result = Writer().WriteDirectory(et, subdirInfo, tagTablePtr)
                 if not truthy(result) then return 0 end
                 -- set size and pointer for this new directory
                 size = subdirInfo.OutPos - outPos
@@ -457,7 +458,7 @@ function WriteCanonRaw.WriteCanonRaw(et, dirInfo, tagTablePtr)
                 if subdir.Validate ~= nil and not subdir.Validate(et, nil, dirData, subdirStart, size) then
                     et:Warn("Invalid " .. name .. " data")
                 else
-                    subdir = Writer.WriteDirectory(et, subdirInfo, newTagTable)
+                    subdir = Writer().WriteDirectory(et, subdirInfo, newTagTable)
                     if subdir ~= nil and truthy(length(subdir)) then
                         if truthy(subdirStart) then
                             -- add header before data directory
@@ -479,9 +480,9 @@ function WriteCanonRaw.WriteCanonRaw(et, dirInfo, tagTablePtr)
                 else
                     oldVal = value
                 end
-                local nvHash = Writer.GetNewValueHash(et, tagInfo)
-                if truthy(Writer.IsOverwriting(et, nvHash, oldVal)) then
-                    local newVal = Writer.GetNewValue(et, nvHash)
+                local nvHash = Writer().GetNewValueHash(et, tagInfo)
+                if truthy(Writer().IsOverwriting(et, nvHash, oldVal)) then
+                    local newVal = Writer().GetNewValue(et, nvHash)
                     local verboseVal
                     if verbose > 1 then verboseVal = newVal end
                     -- convert to specified format if necessary
@@ -582,7 +583,7 @@ local function WriteCRW(et, dirInfo)
     end
     -- make XMP the preferred group for CRW files
     if et.FILE_TYPE == 'CRW' then
-        Writer.InitWriteDirs(et, crwMap, 'XMP')
+        Writer().InitWriteDirs(et, crwMap, 'XMP')
     end
 
     -- write header
@@ -608,7 +609,7 @@ local function WriteCRW(et, dirInfo)
     }
     -- process the raw directory
     local tagTablePtr = GetTagTable('lexiftool.CanonRaw.Main')
-    local success = Writer.WriteDirectory(et, dirInfo_, tagTablePtr)
+    local success = Writer().WriteDirectory(et, dirInfo_, tagTablePtr)
 
     local trailPt
     while truthy(success) do -- luacheck: ignore 512 (upstream `while ... { ... last; }`)

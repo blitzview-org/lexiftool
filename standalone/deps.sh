@@ -151,7 +151,7 @@ build_target() {    # build_target <arch> <lib dir>
         "$OBJ/bz2" "$OBJ/mods"
 
     # Lua 5.5 core library (no lua.c/luac.c). Unix: LUA_USE_POSIX for
-    # io.popen (perl.lua's backticks/system), mkstemp and 64-bit fseeko,
+    # io.popen (perl/os.lua's backticks/system), mkstemp and 64-bit fseeko,
     # but NOT LUA_USE_DLOPEN: a static executable loads no shared modules.
     # Windows: luaconf.h selects LUA_USE_WINDOWS by itself.
     cd /usr/src/lua/src

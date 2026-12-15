@@ -21,6 +21,7 @@ local pack, unpack = perl.pack, perl.unpack
 local num = perl.num
 local str = perl.str
 local truthy = perl.truthy
+local abs = perl.abs
 
 local BMP = {}
 
@@ -66,7 +67,7 @@ BMP.Main = {
     [8] = {
         Name = 'ImageHeight',
         Format = 'int32s', -- (negative when stored in top-to-bottom order)
-        ValueConv = function(_self, val) return math.abs(num(val, 'abs')) end,
+        ValueConv = function(_self, val) return abs(val) end,
     },
     [12] = {
         Name = 'Planes',

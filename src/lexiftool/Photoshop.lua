@@ -317,7 +317,7 @@ Photoshop.Main = {
             --  needs Base 0 here -- upstream's ProcessTIFF ignores the
             --  containing block's Base for this case)
             ProcessProc = function(et, dirInfo, tagTablePtr) dirInfo.Base = 0 return ExifTool.ProcessTIFF(et, dirInfo, tagTablePtr) end,
-            WriteProc = function(...) return ExifTool.WriteTIFF(...) end,
+            WriteProc = ExifTool.WriteTIFF,
         },
     },
     [0x0423] = { Unknown = 1, Name = 'ExifInfo2', Binary = 1 }, -- #5
@@ -484,8 +484,8 @@ Photoshop.ChannelOptions = {
 -- Photoshop JPEG quality record (ref 2)
 Photoshop.JPEG_Quality = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = function(...) return require('lexiftool.Writer').WriteBinaryData(...) end,
-    CHECK_PROC = function(...) return require('lexiftool.Writer').CheckBinaryData(...) end,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     DATAMEMBER = { 1 },
     FORMAT = 'int16s',
     GROUPS = { [2] = 'Image' },
@@ -525,8 +525,8 @@ Photoshop.SliceInfo = {
 -- Photoshop resolution information #PH
 Photoshop.Resolution = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = function(...) return require('lexiftool.Writer').WriteBinaryData(...) end,
-    CHECK_PROC = function(...) return require('lexiftool.Writer').CheckBinaryData(...) end,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     FORMAT = 'int16u',
     FIRST_ENTRY = 0,
     WRITABLE = 1,
@@ -568,8 +568,8 @@ Photoshop.Resolution = {
 -- Photoshop version information
 Photoshop.VersionInfo = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = function(...) return require('lexiftool.Writer').WriteBinaryData(...) end,
-    CHECK_PROC = function(...) return require('lexiftool.Writer').CheckBinaryData(...) end,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     FIRST_ENTRY = 0,
     GROUPS = { [2] = 'Image' },
     -- (always 1) 0 => { Name => 'PhotoshopVersion', Format => 'int32u' },
@@ -582,8 +582,8 @@ Photoshop.VersionInfo = {
 -- Print Scale
 Photoshop.PrintScaleInfo = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = function(...) return require('lexiftool.Writer').WriteBinaryData(...) end,
-    CHECK_PROC = function(...) return require('lexiftool.Writer').CheckBinaryData(...) end,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     FIRST_ENTRY = 0,
     GROUPS = { [2] = 'Image' },
     [0] = {
@@ -602,8 +602,8 @@ Photoshop.PrintScaleInfo = {
 -- Pixel Aspect Ratio
 Photoshop.PixelInfo = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = function(...) return require('lexiftool.Writer').WriteBinaryData(...) end,
-    CHECK_PROC = function(...) return require('lexiftool.Writer').CheckBinaryData(...) end,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     FIRST_ENTRY = 0,
     GROUPS = { [2] = 'Image' },
     -- 0 - version

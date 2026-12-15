@@ -9,7 +9,12 @@
 --               against the port's former Lua loop, and gmtime64,
 --               Perl_gmtime64_r of Perl's time64.c, against the port's
 --               former Lua version (perl.lua's T64.gmtime64_r), and
---               truthy, perl.truthy, against the port's former Lua version.
+--               truthy, perl.truthy, against the port's former Lua version,
+--               the facade fast paths (substr, length, str, lc, ref,
+--               matches, isMatch, subst, int, grep, join) against the facade's
+--               Lua versions they fall back to -- substr, matches and
+--               isMatch also on carrays, substr's replacement in one -- and
+--               unpackInts against string.unpack.
 --               (pbRecord/pbIsProtobuf: test_protobuf.lua)
 --------------------------------------------------------------------------------
 
@@ -426,5 +431,342 @@ is(false, util.truthy(bytes('0'), 1), 'truthy: carray "0" with an extra argument
 is(false, util.truthy(elems('short', 48), 1), 'truthy: carray short 48 with an extra argument')
 is(true, util.truthy(elems('short', 49), 'x'), 'truthy: carray short 49 with an extra argument')
 is(util.truthy, require('lexiftool.perl').truthy, 'truthy: perl.truthy is util.truthy')
+
+-- facade fast paths: each C function against the Lua version it stands in
+-- for (and falls back to), on the same arguments: the results (count, each
+-- value), an error and the warnings must be the same ------------------------
+
+local core = require('lexiftool.perl.core')
+local numeric = require('lexiftool.perl.numeric')
+local regex = require('lexiftool.perl.regex')
+local list = require('lexiftool.perl.list')
+local lpcre = require('lpcre')
+
+-- one call: { ok, n, results..., warnings = {...} }; args is a function
+-- returning fresh arguments (a carray subject may be changed in place)
+local function capture(fn, args)
+    local warns = {}
+    local oldWarn = perl.SIG.__WARN__
+    perl.SIG.__WARN__ = function(msg) warns[#warns + 1] = msg end
+    local r = table.pack(pcall(fn, args()))
+    perl.SIG.__WARN__ = oldWarn
+    r.warnings = warns
+    return r
+end
+local function same(a, b)
+    if a == b then return true end
+    if a ~= a and b ~= b then return true end                 -- NaN
+    if math.type(a) ~= math.type(b) then return false end
+    if type(a) == 'userdata' and getmetatable(a) == 'carray' and getmetatable(b) == 'carray' then
+        return a:tostring() == b:tostring()
+    end
+    return false
+end
+local function show(r)
+    local t = {}
+    for i = 1, r.n do t[#t + 1] = (type(r[i]) == 'string' and ('%q'):format(r[i]) or tostring(r[i])) end
+    return '(' .. table.concat(t, ', ') .. ') warnings ' .. #r.warnings
+end
+local function compareFast(name, cFn, luaFn, argSets)
+    local bad = 0
+    for _, args in ipairs(argSets) do
+        local rc, rl = capture(cFn, args), capture(luaFn, args)
+        local ok = rc.n == rl.n and #rc.warnings == #rl.warnings
+        for i = 1, rc.n do ok = ok and same(rc[i], rl[i]) end
+        for i = 1, #rc.warnings do ok = ok and rc.warnings[i] == rl.warnings[i] end
+        if not ok then
+            bad = bad + 1
+            if bad <= 5 then io.write('# ', name, ': C ', show(rc), ' Lua ', show(rl), '\n') end
+        end
+    end
+    is(0, bad, name .. ': ' .. #argSets .. ' argument lists = Lua version')
+    is('C', debug.getinfo(cFn, 'S').what, name .. ': perl.' .. name .. ' is the C function')
+end
+
+-- (a list of argument functions: every combination of the value lists; a
+--  Gen value stands for a fresh value made per call, a carray that a call
+--  may change -- or, with perList, made once per argument list)
+local Gen = {}
+local function gen(f) return setmetatable({ f = f }, Gen) end
+local function combos(...)
+    local lists, out = { ... }, {}
+    local function rec(i, acc)
+        if i > #lists then
+            local n, a = i - 1, {}
+            for k = 1, n do
+                local v = acc[k]
+                if getmetatable(v) == Gen and v.perList then v = v.f() end  -- (one value per list)
+                a[k] = v
+            end
+            out[#out + 1] = function()
+                local t = {}
+                for k = 1, n do
+                    local v = a[k]
+                    if getmetatable(v) == Gen then v = v.f() end
+                    t[k] = v
+                end
+                return table.unpack(t, 1, n)
+            end
+            return
+        end
+        for _, v in ipairs(lists[i]) do
+            local acc2 = { table.unpack(acc, 1, i - 1) }
+            acc2[i] = v
+            rec(i + 1, acc2)
+        end
+    end
+    rec(1, {})
+    return out
+end
+local function freshBytes(s) return gen(function() return bytes(s) end) end
+local NIL = {}  -- (a nil in a value list: combos cannot hold nil)
+-- (combos with NIL entries turned into nil arguments, the argument count kept)
+local function combosN(n, ...)
+    local base = combos(...)
+    local out = {}
+    for _, f in ipairs(base) do
+        out[#out + 1] = function()
+            local t = table.pack(f())
+            for i = 1, n do if t[i] == NIL then t[i] = nil end end
+            return table.unpack(t, 1, n)
+        end
+    end
+    return out
+end
+
+local big = 1 << 62
+local subjects = { '', 'a', 'Hello, World', '\0x\255Z', 42, 1.5, perl.uv(-1), NIL,
+                   freshBytes('carray bytes'), freshBytes('') }
+local offsets = { 0, 1, 3, 11, 12, 13, 50, -1, -3, -12, -13, -50, 2.0, 2.5, '3', ' 4x', NIL,
+                  big, -big, big - 1, -big + 1, math.maxinteger, math.mininteger }
+local lengths = { NIL, 0, 1, 4, 12, 100, -1, -4, -12, -100, 1.0, 1.7, '2', big, -big,
+                  math.maxinteger, math.mininteger }
+compareFast('substr', perl.substr, core.substrLua, combosN(3, subjects, offsets, lengths))
+compareFast('substr', perl.substr, core.substrLua, combosN(2, subjects, offsets))
+compareFast('substr', perl.substr, core.substrLua,
+    combosN(4, { 'abc', freshBytes('abcdef') }, { 0, 1, -2 }, { NIL, 1, -1 }, { NIL, 'XY', '' }))
+compareFast('substr', perl.substr, core.substrLua, combosN(5, { 'abc' }, { 1 }, { 1 }, { NIL }, { 'extra' }))
+
+local values = { '', 'a', 'ABC xyz', '\0\255', 0, -0.0, 7, -7, 1.5, 1e300, 0 / 0, math.huge,
+                 -math.huge, math.maxinteger, math.mininteger, perl.uv(-1), true, false, NIL,
+                 freshBytes('Carray'), freshBytes('') }
+compareFast('length', perl.length, core.lengthLua, combosN(1, values))
+compareFast('length', perl.length, core.lengthLua, { function() end })
+-- (a carray of bytes in C, any other carray in the Lua version)
+compareFast('length', perl.length, core.lengthLua,
+    combosN(1, { freshBytes('\0'), freshBytes(string.rep('x', 70000)), gen(function() return elems('uchar', 1, 2, 3) end),
+                 gen(function() return elems('short', 1, 2) end), gen(function() return elems('int') end),
+                 gen(function() return elems('double', 1.5) end), io.stdout }))
+local tbl, fn = {}, function() end
+compareFast('str', perl.str, numeric.perlStrLua,
+    combosN(1, { tbl, { 1, 2 }, { a = 1 }, { ref = 'SCALAR', value = 1 }, fn, print,
+                 table.unpack(values) }))
+compareFast('str', perl.str, numeric.perlStrLua, { function() end, function() return 5, 'x' end })
+local allBytes = {}
+for c = 0, 255 do allBytes[#allBytes + 1] = string.char(c) end
+allBytes = table.concat(allBytes)
+compareFast('lc', perl.lc, numeric.lcLua,
+    combosN(1, { allBytes, 'abc', 'ABC', 'MiXeD 123 \196\214', table.unpack(values) }))
+compareFast('lc', perl.lc, numeric.lcLua, { function() end })
+compareFast('ref', perl.ref, list.refLua,
+    combosN(1, { tbl, { 1 }, { a = 1 }, { ref = 'SCALAR' }, { ref = 'HASH', [1] = 'x' },
+                 setmetatable({}, core.ARef), setmetatable({}, core.PerlHash), fn, print,
+                 io.stdout, coroutine.create(print), table.unpack(values) }))
+compareFast('ref', perl.ref, list.refLua, { function() end })
+
+local re = lpcre.new('(b)(x)?', 'n')
+local patterns = { 'b', '(b)(x)?', '(x)?(b)', '^$', '(?i)ABC', '\\d+', re }
+local mSubjects = { '', 'abc', 'ABCabc 123', '\0b\0', 12, 1.25, perl.uv(-1), true, NIL,
+                    freshBytes('xbc') }
+local positions = { NIL, 0, 1, 2, 5, 100, -1, 1.0, 1.5, '1', big, -big }
+compareFast('matches', perl.matches, regex.matchesLua, combosN(3, mSubjects, patterns, positions))
+compareFast('matches', perl.matches, regex.matchesLua, combosN(2, mSubjects, patterns))
+compareFast('isMatch', perl.isMatch, regex.isMatchLua, combosN(3, mSubjects, patterns, positions))
+compareFast('isMatch', perl.isMatch, regex.isMatchLua, combosN(2, mSubjects, patterns))
+compareFast('matches', perl.matches, regex.matchesLua, { function() return 'abc', 'b', 0, 'extra' end })
+compareFast('isMatch', perl.isMatch, regex.isMatchLua, { function() return 'abc', 'b', 0, 'extra' end })
+
+-- (replacement strings seen for the first time by the C function, so that
+--  its fallback runs -- also with the 'g' flag -- before they are cached)
+local n0 = 0
+local function freshRepl(r)
+    local g = gen(function() n0 = n0 + 1 return r .. n0 end)
+    g.perList = true
+    return g
+end
+local sSubjects = { '', 'a-b-c', '2005-08-08', 'X%Y$Z', '\0a\0\0b', 17, 2.5, NIL,
+                    freshBytes('a-b-c') }
+local sPatterns = { '-', '(a)|(b)', '\\0+', '[%$]', '^', 'q' }
+local repls = { '', ':', '$1', '<$&>', '%', '\\$1', '\\n', freshRepl('#'),
+                function(a) return a and a:upper() end, function() return 5 end }
+local flags = { NIL, 'g' }
+compareFast('subst', perl.subst, regex.substLua, combosN(4, sSubjects, sPatterns, repls, flags))
+compareFast('subst', perl.subst, regex.substLua, combosN(3, sSubjects, sPatterns, repls))
+compareFast('subst', perl.subst, regex.substLua, combosN(4, { 'a-b' }, { '-' }, { ':' }, { 'x', 1, false }))
+compareFast('subst', perl.subst, regex.substLua, combosN(5, { 'a-b-c' }, { '-' }, { ':' }, { 'g' }, { 'extra' }))
+-- (the 'g' flag on a replacement the C function has not seen yet, which it
+--  hands to the Lua version, and then once it is cached)
+is('a!7b!7c', perl.subst('a-b-c', '-', '!7', 'g'), "subst: 'g' with a new replacement (the fallback)")
+is('a!7b!7c', perl.subst('a-b-c', '-', '!7', 'g'), "subst: 'g' with the cached replacement")
+
+-- substr with a replacement in a carray: the result and the changed bytes
+-- against the Lua version, on random offsets, lengths and replacements
+math.randomseed(20261215)
+local function rndBytes(n)
+    local t = {}
+    for i = 1, n do t[i] = string.char(math.random(0, 255)) end
+    return table.concat(t)
+end
+local rBad, rN = 0, 0
+for _ = 1, 4000 do
+    local data = rndBytes(math.random(0, 12))
+    local n = #data
+    local off = math.random(-n - 3, n + 3)
+    local len
+    local lr = math.random(1, 4)
+    if lr == 2 then len = math.random(-n - 3, n + 3) elseif lr == 3 then len = math.random(0, 3) end
+    local repl = rndBytes(({ 0, 0, 1, 2, 3, 5, 9 })[math.random(1, 7)])
+    local a, b = bytes(data), bytes(data)
+    local rc = table.pack(pcall(perl.substr, a, off, len, repl))
+    local rl = table.pack(pcall(core.substrLua, b, off, len, repl))
+    rN = rN + 1
+    if not (rc.n == rl.n and rc[1] == rl[1] and rc[2] == rl[2] and a:tostring() == b:tostring()) then
+        rBad = rBad + 1
+        if rBad <= 5 then
+            io.write(('# substr repl: %q %s %s %q -> C %q %q, Lua %q %q\n'):format(data, off, tostring(len), repl,
+                tostring(rc[2]), a:tostring(), tostring(rl[2]), b:tostring()))
+        end
+    end
+end
+is(0, rBad, 'substr: ' .. rN .. ' random replacements in a carray = Lua version (result and bytes)')
+-- the read form on a carray, random offsets and lengths
+local sBad = 0
+for _ = 1, 3000 do
+    local data = rndBytes(math.random(0, 12))
+    local n = #data
+    local off, len = math.random(-n - 3, n + 3), nil
+    if math.random(1, 2) == 1 then len = math.random(-n - 3, n + 3) end
+    local rc = capture(perl.substr, function() return bytes(data), off, len end)
+    local rl = capture(core.substrLua, function() return bytes(data), off, len end)
+    if not (rc.n == rl.n and rc[2] == rl[2] and #rc.warnings == #rl.warnings) then sBad = sBad + 1 end
+end
+is(0, sBad, 'substr: 3000 random reads of a carray = Lua version')
+
+-- matches/isMatch with a carray subject, at random positions
+local cmBad = 0
+local cmPatterns = { '(\\\\*)(\\(|\\)|<{1,2}|>{1,2}|\\[|\\]|%)', '.*', '(?s)^\\s*(<{1,2}|\\[|\\()', '(\\S+)', 'x' }
+for _ = 1, 2000 do
+    local data = ({ '<<a(b)\\)>> [1 2]%c\n', 'x y\tz', '', '((\\\\(', '\0\255<<' })[math.random(1, 5)]
+        .. rndBytes(math.random(0, 6))
+    local pat = cmPatterns[math.random(1, #cmPatterns)]
+    local pos = math.random(0, #data + 1)
+    for _, pair in ipairs({ { perl.matches, regex.matchesLua }, { perl.isMatch, regex.isMatchLua } }) do
+        local rc = capture(pair[1], function() return bytes(data), pat, pos end)
+        local rl = capture(pair[2], function() return bytes(data), pat, pos end)
+        local ok = rc.n == rl.n
+        for i = 1, rc.n do ok = ok and same(rc[i], rl[i]) end
+        if not ok then cmBad = cmBad + 1 end
+    end
+end
+is(0, cmBad, 'matches/isMatch: 4000 random calls with a carray subject = Lua version')
+
+-- int: integers and digit strings in C, the rest in the Lua version
+compareFast('int', perl.int, numeric.intLua,
+    combosN(1, { 0, 7, -7, math.maxinteger, math.mininteger, 1.5, -2.5, 1e300, 0 / 0, '0', '0000012345',
+                 '000000000000000000', '123456789012345678', '1234567890123456789', '99999999999999999999',
+                 '', ' 12', '12 ', '+5', '-5', '1e3', '0x10', '12abc', 'abc', '١٢', '\0', true, NIL,
+                 perl.uv(-1), freshBytes('42') }))
+compareFast('int', perl.int, numeric.intLua, { function() end, function() return '5', 'x' end })
+-- (a float between -2^63 and 2^63 in C: the borders, the halves, -0.0)
+local two63 = 2.0 ^ 63
+local intFloats = { 0.0, -0.0, 0.5, -0.5, 0.999999, -0.999999, 1.0, -1.0, 2.5, -2.5, 1e15 + 0.5, -1e15 - 0.5,
+                    2.0 ^ 53, -2.0 ^ 53, 2.0 ^ 53 + 2, two63, -two63, two63 - 1024, -two63 + 1024, two63 * 2,
+                    two63 * 2 - 2048, -two63 * 2, two63 * 4, 1e300, -1e300, 4.9e-324, -4.9e-324,
+                    math.huge, -math.huge, 0 / 0, -(0 / 0) }
+for _ = 1, 2000 do
+    local e = math.random(-10, 66)
+    intFloats[#intFloats + 1] = (math.random() * 2 - 1) * 2.0 ^ e
+end
+compareFast('int', perl.int, numeric.intLua, combosN(1, intFloats))
+compareFast('int', perl.int, numeric.intLua, combosN(2, { 2.5, -0.0 }, { 'x', NIL }))
+
+-- join: a string separator and a plain list of strings and integers in C,
+-- everything else in the Lua version
+local joinLists = { {}, { 'a' }, { 'a', 'b', 'c' }, { '', '' }, { 1, 2, 3 }, { 'x', 7, -7, math.mininteger },
+                    { math.maxinteger, '\0' }, { 1.5, 'a' }, { 2.0, 3 }, { 'a', true }, { 'a', false },
+                    { perl.uv(-1), 1 }, { 'a', {} }, { 1, nil, 3 }, { nil, 'b' },
+                    setmetatable({ 'a', 'b' }, { __index = function() return 'z' end }),
+                    setmetatable({ 'a', 'b' }, { __len = function() return 3 end, __index = function() return 'z' end }),
+                    { 0 / 0, 'x' }, { 'a\0b', 'c' } }
+for i = 1, 200 do
+    local l = {}
+    for k = 1, math.random(0, 12) do
+        l[k] = ({ rndBytes(math.random(0, 5)), math.random(-1000, 1000), math.random() * 100,
+                  math.random(math.mininteger, math.maxinteger) })[math.random(1, 4)]
+    end
+    joinLists[#joinLists + 1] = l
+    if i % 4 == 0 then joinLists[#joinLists + 1] = { l } end    -- (a list in a list)
+end
+compareFast('join', perl.join, core.joinLua,
+    combosN(2, { ' ', '', ', ', '\0', 1, 2.5, NIL, true }, joinLists))
+compareFast('join', perl.join, core.joinLua, combosN(3, { ' ' }, { { 'a', 'b' } }, { 'extra' }))
+compareFast('join', perl.join, core.joinLua, combosN(1, { ' ' }))
+
+-- grep: the matching elements, in order, against the Lua version
+local function sameList(a, b)
+    if type(a) ~= 'table' or type(b) ~= 'table' or #a ~= #b then return a == b end
+    for i = 1, #a do if not same(a[i], b[i]) then return false end end
+    return true
+end
+local gBad, gN = 0, 0
+local gLists = { {}, { 'Group0', 'group1', 'GroupX', 'Other', 'aGroup' }, { 1, 2.5, 'Group', true, perl.uv(-1) },
+                 { 'a\nb', '', 'ABC', 'abc' }, setmetatable({ 'x' }, { __index = function() return 'Group' end }) }
+for _, pat in ipairs({ '^Group', '[a-z]', '^rdf:li ', '^$', '(x)?(b)', '\\d' }) do
+    for _, l in ipairs(gLists) do
+        local rc = table.pack(pcall(perl.grep, pat, l))
+        local rl = table.pack(pcall(list.grepLua, pat, l))
+        gN = gN + 1
+        if not (rc[1] == rl[1] and sameList(rc[2], rl[2])) then gBad = gBad + 1 end
+    end
+end
+is(0, gBad, 'grep: ' .. gN .. ' pattern/list pairs = Lua version')
+is('C', debug.getinfo(perl.grep, 'S').what, 'grep: perl.grep is the C function')
+local gArgs = table.pack(pcall(perl.grep, '^a', { 'ab' }, 'extra'))
+local gArgsL = table.pack(pcall(list.grepLua, '^a', { 'ab' }, 'extra'))
+is(true, gArgs[1] == gArgsL[1] and sameList(gArgs[2], gArgsL[2]), 'grep: an extra argument (the Lua version)')
+
+-- unpackInts: against string.unpack, and perl.unpack of 'n*' & Co. ---------
+
+math.randomseed(20261214)
+local uBad = 0
+for _ = 1, 300 do
+    local len = math.random(0, 40)
+    local t = {}
+    for i = 1, len do t[i] = string.char(math.random(0, 255)) end
+    local s = table.concat(t)
+    for code, spec in pairs({ n = { 2, true, '>I2' }, v = { 2, false, '<I2' },
+                              N = { 4, true, '>I4' }, V = { 4, false, '<I4' } }) do
+        local size, isBig, lf = spec[1], spec[2], spec[3]
+        local pos = math.random(0, len)
+        local c = (len - pos) // size
+        local want = {}
+        for i = 1, c do want[i] = string.unpack(lf, s, pos + 1 + (i - 1) * size) end
+        local got = table.pack(util.unpackInts(s, pos, c, size, isBig))
+        local ok = got.n == c
+        for i = 1, c do ok = ok and math.type(got[i]) == 'integer' and got[i] == want[i] end
+        local fromPerl = table.pack(perl.unpack(code .. '*', s))
+        local nAll = len // size
+        ok = ok and fromPerl.n == nAll
+        for i = 1, nAll do
+            ok = ok and fromPerl[i] == string.unpack(lf, s, 1 + (i - 1) * size)
+        end
+        if not ok then uBad = uBad + 1 end
+    end
+end
+is(0, uBad, 'unpackInts: 1200 random cases = string.unpack, perl.unpack n*/v*/N*/V* too')
+TestLib.err(function() util.unpackInts('abc', 0, 2, 2, true) end, 'unpackInts: count past the end is an error')
+TestLib.err(function() util.unpackInts('abc', 4, 0, 2, true) end, 'unpackInts: position past the end is an error')
+TestLib.err(function() util.unpackInts('abcd', 0, 1, 3, true) end, 'unpackInts: size 3 is an error')
+is(0, select('#', util.unpackInts('abc', 3, 0, 2, true)), 'unpackInts: no values at the end')
 
 TestLib.done()

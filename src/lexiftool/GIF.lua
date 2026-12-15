@@ -25,8 +25,9 @@
 --------------------------------------------------------------------------------
 
 local ExifTool = require('lexiftool')
-local Writer = require('lexiftool.Writer')
-local Write = Writer.Write
+-- (Writer.pl's routines, loaded on first use like upstream's AUTOLOAD)
+local function Writer() return require('lexiftool.Writer') end
+local Write = ExifTool.Write
 local perl = require('lexiftool.perl')
 local perlTruthy = ExifTool.perlTruthy
 local GetTagTable = ExifTool.GetTagTable
@@ -241,7 +242,7 @@ function GIF.ProcessGIF(et, dirInfo)
             appExtensions[#appExtensions + 1] = ext
             ::nextExt::
         end
-        Writer.InitWriteDirs(et, gifMap, 'XMP') -- make XMP the preferred group for GIF
+        Writer().InitWriteDirs(et, gifMap, 'XMP') -- make XMP the preferred group for GIF
         addDirs = et.ADD_DIRS
         -- determine if we are editing the File:Comment tag
         local delGroup = et.DEL_GROUP
@@ -250,7 +251,7 @@ function GIF.ProcessGIF(et, dirInfo)
         -- change to GIF 89a if adding comment, XMP or ICC_Profile
         if next(addDirs) ~= nil or newComment ~= nil then buff = 'GIF89a' end
         if not Write(outfile, buff, s) then err = 1 end
-        newExt = Writer.GetNewTagInfoHash(et, extTable)
+        newExt = Writer().GetNewTagInfoHash(et, extTable)
     else
         et:SetFileType()   -- set file type
         et:HandleTag(tagTablePtr, 'GIFVersion', ver)
@@ -311,7 +312,7 @@ function GIF.ProcessGIF(et, dirInfo)
                     local tbl = GetTagTable(extInfo.SubDirectory.TagTable)
                     local dirInfo_ = { Parent = 'GIF' }
                     if perlTruthy(verbose) then print(out, 'Creating ' .. name .. " application extension block:\n") end
-                    buff = Writer.WriteDirectory(et, dirInfo_, tbl)
+                    buff = Writer().WriteDirectory(et, dirInfo_, tbl)
                 else
                     goto nextExt
                 end
@@ -417,7 +418,7 @@ function GIF.ProcessGIF(et, dirInfo)
                 local isOverwriting
                 if setComment then
                     if nvComment then
-                        isOverwriting = Writer.IsOverwriting(et, nvComment, comment)
+                        isOverwriting = Writer().IsOverwriting(et, nvComment, comment)
                         -- get new comment again (may have been shifted)
                         if newComment ~= nil then newComment = et:GetNewValue(nvComment) end
                     else
@@ -541,15 +542,15 @@ function GIF.ProcessGIF(et, dirInfo)
                 if doneDir[name] and doneDir[name] > 1 then
                     et:Warn('Duplicate ' .. name .. ' block created')
                 end
-                buff = Writer.WriteDirectory(et, dirInfo_, subTable)
+                buff = Writer().WriteDirectory(et, dirInfo_, subTable)
                 if buff ~= nil then
                     if length(buff) == 0 then goto nextBlock end   -- delete this extension if length is zero
                     dat = buff
                 end
                 doneDir[name] = 1
             elseif outfile and not perlTruthy(justCopy) then
-                local nvHash = Writer.GetNewValueHash(et, extInfo)
-                if nvHash and perlTruthy(Writer.IsOverwriting(et, nvHash, dat)) then
+                local nvHash = Writer().GetNewValueHash(et, extInfo)
+                if nvHash and perlTruthy(Writer().IsOverwriting(et, nvHash, dat)) then
                     et.CHANGED = (et.CHANGED or 0) + 1
                     local val = et:GetNewValue(extInfo)
                     et:VerboseValue('- GIF:' .. name, dat)

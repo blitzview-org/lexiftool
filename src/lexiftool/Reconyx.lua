@@ -21,7 +21,7 @@
 --               entries become the `versionInfo()`/`convUnicode()` helpers
 --               below, as MISB.lua does for the same construct.
 --               `CHECK_PROC => \&Image::ExifTool::CheckBinaryData` is
---               Writer.CheckBinaryData.
+--               ExifTool.CheckBinaryData.
 --               The tables carry WRITE_PROC, so they are part of the
 --               generated write index in TagLookup.lua and a bare
 --               `-Reconyx:Tag=` resolves.
@@ -29,7 +29,6 @@
 --------------------------------------------------------------------------------
 
 local ExifTool = require('lexiftool')
-local Writer = require('lexiftool.Writer')
 local perl = require('lexiftool.perl')
 local unpack = perl.unpack
 local pack = perl.pack
@@ -103,8 +102,8 @@ end
 Reconyx.HyperFire = {
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     TAG_PREFIX = 'Reconyx',
     FORMAT = 'int16u',
     WRITABLE = 1,
@@ -226,8 +225,8 @@ Reconyx.HyperFire = {
 Reconyx.UltraFire = {
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     TAG_PREFIX = 'Reconyx',
     WRITABLE = 1,
     FIRST_ENTRY = 0,
@@ -317,8 +316,8 @@ Reconyx.UltraFire = {
 Reconyx.HyperFire2 = {
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     TAG_PREFIX = 'Reconyx',
     WRITABLE = 1,
     FIRST_ENTRY = 0,
@@ -455,8 +454,8 @@ Reconyx.HyperFire2 = {
 Reconyx.MicroFire = {
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     TAG_PREFIX = 'Reconyx',
     WRITABLE = 1,
     FIRST_ENTRY = 0,
@@ -656,8 +655,8 @@ Reconyx.MicroFire = {
 Reconyx.HyperFire4K = {
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     TAG_PREFIX = 'Reconyx',
     WRITABLE = 1,
     FIRST_ENTRY = 0,

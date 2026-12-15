@@ -38,7 +38,10 @@
 --               and the ExifTool.Set* helpers write into it in place (no
 --               reassignment).  All offset arguments remain 0-based to match
 --               upstream.  Byte order of each pointer is recorded at AddFixup
---               time via ExifTool.GetByteOrder().
+--               time via ExifTool.GetByteOrder().  ApplyFixup's pointer loop
+--               runs in C (util.fixupShift of lexiftool.util) as far as it
+--               can; the Lua loop takes over from the first pointer it
+--               cannot.
 --------------------------------------------------------------------------------
 
 local Fixup = {}
@@ -50,6 +53,7 @@ local printf = require('lexiftool.perl').printf
 local print = require('lexiftool.perl').print
 local tsort = require('lexiftool.perl').tsort
 local str = require('lexiftool.perl').str
+local fixupShift = require('lexiftool.util').fixupShift  -- (ApplyFixup's loop)
 
 -- (the class of Fixup objects: methods resolve through Fixup.<method>)
 local FixupClass = { __index = Fixup }
@@ -151,7 +155,15 @@ function Fixup:ApplyFixup(dataPt)
             local is16 = byteOrder:sub(3, 3) == '2'
             local get, set = is16 and ExifTool.Get16s or ExifTool.Get32s,
                               is16 and ExifTool.Set16u or ExifTool.Set32u
-            for i = 1, #pointers do
+            -- (port: util.fixupShift of lexiftool.util runs this loop in C
+            --  from the first pointer on, as far as it can -- integer
+            --  pointers, a carray of bytes, values and sums in range -- and
+            --  returns the index the loop goes on from, #pointers + 1 when
+            --  done.  The Lua loop does run: a sum below 0, which
+            --  Set16u/Set32u write as Perl's pack does, comes with the maker
+            --  notes of some cameras)
+            for i = fixupShift(pointers, start, shift, dataPt, is16 and 2 or 4,
+                               ExifTool.GetByteOrder() == 'MM'), #pointers do
                 local ptr = pointers[i]
                 ptr = ptr + start        -- update pointer to new start location
                 pointers[i] = ptr

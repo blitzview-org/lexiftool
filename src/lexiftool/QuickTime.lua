@@ -76,7 +76,7 @@
 --                 upstream's member order in 1-based Lua arrays.
 --               - The Composite tags carry their "QuickTime-" TagID
 --                 (AddCompositeTags); WriteAlso code strings are functions.
---               - CHECK_PROC => CheckBinaryData is Writer.CheckBinaryData.
+--               - CHECK_PROC => CheckBinaryData is ExifTool.CheckBinaryData.
 --               - The Condition `$$valPt=~/^UUID/` of a 'uuid' atom with a
 --                 subdirectory after the UUID is `uuidCondition('UUID')`
 --                 (same escapes): WriteQuickTime takes the prefix of a new
@@ -97,7 +97,8 @@ local startBase = ExifTool.startBase
 local Exif = require('lexiftool.Exif')    -- luacheck: ignore 211 (upstream `use Image::ExifTool::Exif`)
 local GPS = require('lexiftool.GPS')
 local RandomAccess = require('lexiftool.RandomAccess')
-local Writer = require('lexiftool.Writer')
+-- (Writer.pl's routines, loaded on first use like upstream's AUTOLOAD)
+local function Writer() return require('lexiftool.Writer') end
 local perl = require('lexiftool.perl')
 local print = perl.print
 local uv = perl.uv
@@ -123,6 +124,7 @@ local ord = perl.ord
 local lc, uc = perl.lc, perl.uc
 local ucfirst, lcfirst = perl.ucfirst, perl.lcfirst
 local tsort = perl.tsort
+local abs, sin, cos, atan2 = perl.abs, perl.sin, perl.cos, perl.atan2
 local Get8u = ExifTool.Get8u
 local Get16u = ExifTool.Get16u
 local Get16s = ExifTool.Get16s
@@ -143,7 +145,7 @@ local TimeZoneString = ExifTool.TimeZoneString
 local MakeTiffHeader = ExifTool.MakeTiffHeader
 local Set8u = ExifTool.Set8u
 local function Set16s(val) return ExifTool.Set16u(num(val, '%') % 0x10000) end
-local function SetFixed32s(val) return Writer.SetFixed32s(num(val)) end
+local function SetFixed32s(val) return Writer().SetFixed32s(num(val)) end
 
 local QuickTime = {}
 
@@ -1418,8 +1420,8 @@ QuickTime.CleanAperture = {
 -- preview data block
 QuickTime.Preview = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     GROUPS = { [2] = 'Image' },
     FORMAT = 'int16u',
     [0] = timeInfo {
@@ -1581,8 +1583,8 @@ QuickTime.TrackFragment = {
 -- movie header data block
 QuickTime.MovieHeader = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     GROUPS = { [2] = 'Video' },
     FORMAT = 'int32u',
     DATAMEMBER = { 0, 1, 2, 3, 4 },
@@ -1733,8 +1735,8 @@ QuickTime.Track = {
 -- track header data block
 QuickTime.TrackHeader = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     GROUPS = { [1] = 'Track#', [2] = 'Video' },
     FORMAT = 'int32u',
     DATAMEMBER = { 0, 1, 2, 5, 7 },
@@ -7543,8 +7545,8 @@ QuickTime.Media = {
 -- MP4 media header box (ref 5)
 QuickTime.MediaHeader = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     GROUPS = { [1] = 'Track#', [2] = 'Video' },
     FORMAT = 'int32u',
     DATAMEMBER = { 0, 1, 2, 3, 4 },
@@ -9020,7 +9022,7 @@ QuickTime.Composite = {
         Require = 'QuickTime:GPSCoordinates',
         Groups = { [2] = 'Location' },
         Priority = 0, -- (because it may not exist)
-        ValueConv = function(_self, val) local c = split(' ', val[0]) if c[3] ~= nil then return math.abs(num(c[3])) end return nil end,
+        ValueConv = function(_self, val) local c = split(' ', val[0]) if c[3] ~= nil then return abs(num(c[3])) end return nil end,
         PrintConv = function(_self, val) return perl.str(val) .. ' m' end,
     },
     GPSAltitudeRef  = {
@@ -9055,7 +9057,7 @@ QuickTime.Composite = {
         Name = 'GPSAltitude',
         Require = 'QuickTime:LocationInformation',
         Groups = { [2] = 'Location' },
-        ValueConv = function(_self, val) local c1 = matches(val[0], [[Alt=([-+.\d]+)]]) if c1 then return math.abs(num(c1)) end return nil end,
+        ValueConv = function(_self, val) local c1 = matches(val[0], [[Alt=([-+.\d]+)]]) if c1 then return abs(num(c1)) end return nil end,
         PrintConv = function(_self, val) return perl.str(val) .. ' m' end,
     },
     GPSAltitudeRef2  = {
@@ -9140,11 +9142,11 @@ SaveMetaKeys = QuickTime.SaveMetaKeys
 -- Returns: 9-element rotation matrix as a string (with 0 x/y offsets)
 function QuickTime.GetRotationMatrix(ang)
     ang = 3.14159265358979323846264 * ang / 180
-    local cos = math.cos(ang)
-    local sin = math.sin(ang)
+    local cos = cos(ang)
+    local sin = sin(ang)
     -- round to zero
-    if math.abs(cos) < 1e-12 then cos = 0 end
-    if math.abs(sin) < 1e-12 then sin = 0 end
+    if abs(cos) < 1e-12 then cos = 0 end
+    if abs(sin) < 1e-12 then sin = 0 end
     local msn = -sin
     return str(cos) .. ' ' .. str(sin) .. ' 0 ' .. str(msn) .. ' ' .. str(cos) .. ' 0 0 0 1'
 end
@@ -9158,7 +9160,7 @@ function QuickTime.GetRotationAngle(rotMatrix)
     local a = split(' ', rotMatrix)
     if num(a[1]) == 0 and num(a[2]) == 0 then return nil end
     -- calculate the rotation angle (assume uniform rotation)
-    local angle = math.atan(num(a[2]), num(a[1])) * 180 / 3.14159
+    local angle = atan2(num(a[2]), num(a[1])) * 180 / 3.14159
     if angle < 0 then angle = angle + 360 end
     return int(angle * 1000 + 0.5) / 1000
 end

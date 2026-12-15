@@ -14,6 +14,7 @@
 local ExifTool = require('lexiftool')
 local perl = require('lexiftool.perl')
 local substr = perl.substr
+local abs = perl.abs
 local perlTruthy = ExifTool.perlTruthy
 
 local Scalado = {}
@@ -35,15 +36,15 @@ Scalado.Main = {
     },
     WDTH = {
         Name = 'PreviewImageWidth',
-        ValueConv = function(_self, val) if perlTruthy(val) then return math.abs(perl.num(val, 'abs')) end return nil end,
+        ValueConv = function(_self, val) if perlTruthy(val) then return abs(val) end return nil end,
     },
     HGHT = {
         Name = 'PreviewImageHeight',
-        ValueConv = function(_self, val) if perlTruthy(val) then return math.abs(perl.num(val, 'abs')) end return nil end,
+        ValueConv = function(_self, val) if perlTruthy(val) then return abs(val) end return nil end,
     },
     QUAL = {
         Name = 'PreviewQuality',
-        ValueConv = function(_self, val) if perlTruthy(val) then return math.abs(perl.num(val, 'abs')) end return nil end,
+        ValueConv = function(_self, val) if perlTruthy(val) then return abs(val) end return nil end,
     },
     -- tags not yet decoded with observed values:
     -- CHKH: 0, various negative values

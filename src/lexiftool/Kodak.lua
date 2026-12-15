@@ -30,7 +30,7 @@
 --                 placeholders filled in at the bottom of the file.
 --               - `%Image::ExifTool::Exif::printParameter` is spread with the
 --                 `printParameter { }` helper (Exif.printParameter).
---               - CHECK_PROC => CheckBinaryData is Writer.CheckBinaryData.
+--               - CHECK_PROC => CheckBinaryData is ExifTool.CheckBinaryData.
 --               - CalculateRGBLevels takes the Composite's 0-based `val`
 --                 table instead of upstream's flat @_ list (same values).
 --               - The Composite tags carry their "Kodak-" TagID
@@ -43,7 +43,6 @@ local ExifTool = require('lexiftool')
 local valueCondition = ExifTool.valueCondition
 local startBase = ExifTool.startBase
 local Exif = require('lexiftool.Exif')
-local Writer = require('lexiftool.Writer')
 local carray = require('carray')
 local perl = require('lexiftool.perl')
 local substr = perl.substr
@@ -56,12 +55,12 @@ local sprintf = perl.sprintf
 local subst = perl.subst
 local tr = perl.tr
 local int = perl.int
-local num = perl.num
 local str = perl.str
 local join = perl.join
 local unpack = perl.unpack
 local log = perl.log
 local uc = perl.uc
+local abs, exp = perl.abs, perl.exp
 local Get32u = ExifTool.Get32u
 local GetRational64s = ExifTool.GetRational64s
 local ConvertDuration = ExifTool.ConvertDuration
@@ -78,8 +77,8 @@ local printParameter = Exif.printParameter
 Kodak.Main = {
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     NOTES = [[
         The table below contains the most common set of Kodak tags.  The following
         Kodak camera models have been tested and found to use these tags: C360,
@@ -311,8 +310,8 @@ Kodak.Main = {
 Kodak.Type2 = {
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     NOTES = [[
         These tags are used by the Kodak DC220, DC260, DC265 and DC290,
         Hewlett-Packard PhotoSmart 618, C500 and C912, Pentax EI-200 and EI-2000,
@@ -342,8 +341,8 @@ Kodak.Type2 = {
 Kodak.Type3 = {
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     NOTES = 'These tags are used by the DC240, DC280, DC3400 and DC5000.',
     WRITABLE = 1,
     FIRST_ENTRY = 0,
@@ -402,8 +401,8 @@ Kodak.Type3 = {
 Kodak.Type4 = {
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     NOTES = 'These tags are used by the DC200 and DC215.',
     WRITABLE = 1,
     FIRST_ENTRY = 0,
@@ -417,8 +416,8 @@ Kodak.Type4 = {
 Kodak.Type5 = {
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     NOTES = [[
         These tags are used by the CX4200, CX4210, CX4230, CX4300, CX4310, CX6200
         and CX6230.
@@ -486,8 +485,8 @@ Kodak.Type5 = {
 Kodak.Type6 = {
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     NOTES = 'These tags are used by the DX3215 and DX3700.',
     WRITABLE = 1,
     FIRST_ENTRY = 0,
@@ -540,8 +539,8 @@ Kodak.Type6 = {
 Kodak.Type7 = {
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FIRST_ENTRY = 0,
     NOTES = [[
@@ -748,8 +747,8 @@ Kodak.Type8 = {
 Kodak.Type9 = {
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FIRST_ENTRY = 0,
     NOTES = [[
@@ -862,7 +861,7 @@ Kodak.Type10 = {
     [0x14] = {
         Name = 'ISO',
         Writable = 'int16u',
-        ValueConv = function(_self, val) return math.exp(val / 3 * log(2)) * 25 end,
+        ValueConv = function(_self, val) return exp(val / 3 * log(2)) * 25 end,
         ValueConvInv = function(_self, val) return 3 * log(val / 25) / log(2) end,
         PrintConv = function(_self, val) return int(val + 0.5) end,
         PrintConvInv = function(_self, val) return val end,
@@ -2607,8 +2606,8 @@ Kodak.IFD = {
 Kodak.Processing = {
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     FORMAT = 'int16u',
     FIRST_ENTRY = 0,
     [20] = {
@@ -2983,7 +2982,7 @@ Kodak.Free = {
     StSV = {
         Name = 'ShutterSpeedValue',
         Format = 'int16s',
-        ValueConv = function(_self, val) if math.abs(num(val, 'abs')) < 100 then return 2 ^ (-val / 3) end return 0 end,
+        ValueConv = function(_self, val) if abs(val) < 100 then return 2 ^ (-val / 3) end return 0 end,
         PrintConv = function(_self, val) return Exif.PrintExposureTime(val) end,
     },
     AprV = {

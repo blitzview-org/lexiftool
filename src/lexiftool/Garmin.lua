@@ -44,6 +44,7 @@ local str = perl.str
 local uc = perl.uc
 local uv = perl.uv
 local truthy = perl.truthy
+local int = perl.int
 
 local Garmin = {}
 
@@ -5976,7 +5977,7 @@ function Garmin.ProcessFIT(et, dirInfo)
                     local fmt = baseType[type_][1]
                     local fmtSize = ExifTool.FormatSize(fmt) or 1
                     local count = size / fmtSize
-                    if count == math.floor(count) then
+                    if int(count) == count then
                         local val = ExifTool.ReadValue(buff2, pos, fmt, count, size)
                         -- ignore invalid values
                         -- (the string representation of NaN maybe 'nan', '-NaN' or according

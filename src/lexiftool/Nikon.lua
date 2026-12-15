@@ -90,7 +90,7 @@
 --                 BuildCompositeTags hands a ValueConv only the converted
 --                 values, so the raw values are fetched by name.  The Composite
 --                 tags carry their "Nikon-" TagID (AddCompositeTags).
---               - CHECK_PROC => CheckBinaryData is Writer.CheckBinaryData
+--               - CHECK_PROC => CheckBinaryData is ExifTool.CheckBinaryData
 --                 (in `binaryDataAttrs`).
 --               - Upstream's `Drop => N` is carried but only honoured where the
 --                 port's writer honours it.
@@ -119,6 +119,8 @@
 --               ProcessNikon sets the new serial/count keys and
 --               ProcessNikonApp copies or deletes the trailer (DEL_GROUP via
 --               Writer.IsGroupDeleted, since the port upper-cases its keys).
+--               Decrypt's byte loop runs in C (util.nikonDecrypt of
+--               lexiftool.util; the Lua lines it runs in the comment there).
 --------------------------------------------------------------------------------
 
 local ExifTool = require('lexiftool')
@@ -128,7 +130,8 @@ local NikonCustom = require('lexiftool.NikonCustom')   -- for buttonsZ8/buttonsZ
 local Exif = require('lexiftool.Exif')
 local GPS = require('lexiftool.GPS')
 local XMP = require('lexiftool.XMP')
-local Writer = require('lexiftool.Writer')
+-- (Writer.pl's routines, loaded on first use like upstream's AUTOLOAD)
+local function Writer() return require('lexiftool.Writer') end
 local perl = require('lexiftool.perl')
 local tsort = perl.tsort
 local carray = require('carray')
@@ -154,12 +157,14 @@ local str = perl.str
 local lc, uc = perl.lc, perl.uc
 local ord = perl.ord
 local chr = perl.chr
+local abs, exp = perl.abs, perl.exp
 local Get16u = ExifTool.Get16u
 local Get32u = ExifTool.Get32u
 local GetDouble = ExifTool.GetDouble
 local GetByteOrder = ExifTool.GetByteOrder
 local SetByteOrder = ExifTool.SetByteOrder
 local ReadValue = ExifTool.ReadValue
+local nikonDecrypt = require('lexiftool.util').nikonDecrypt  -- (Decrypt's byte loop)
 local FormatSize = ExifTool.FormatSize
 local TagTableKeys = ExifTool.TagTableKeys
 local GetTagTable = ExifTool.GetTagTable
@@ -1882,8 +1887,8 @@ local onOff = { [0] = 'On',  [1] = 'Off' } -- luacheck: ignore 211 (unused upstr
 local binaryDataAttrs = function(t)
     for k, v in pairs {
         PROCESS_PROC = ExifTool.ProcessBinaryData,
-        WRITE_PROC = Writer.WriteBinaryData,
-        CHECK_PROC = Writer.CheckBinaryData,
+        WRITE_PROC = ExifTool.WriteBinaryData,
+        CHECK_PROC = ExifTool.CheckBinaryData,
         WRITABLE = 1,
         FIRST_ENTRY = 0,
     } do t[k] = v end
@@ -4064,8 +4069,8 @@ Nikon.WorldTime = binaryDataAttrs {
         Format = 'int16s',
         PrintConv = function(_self, val)
             local sign = val < 0 and '-' or '+'
-            local h = int(math.abs(num(val)) / 60)
-            return sprintf('%s%.2d:%.2d', sign, h, math.abs(num(val)) - 60 * h)
+            local h = int(abs(num(val)) / 60)
+            return sprintf('%s%.2d:%.2d', sign, h, abs(num(val)) - 60 * h)
         end,
         PrintConvInv = function(_self, val)
             if matches(val, 'Z$') then return 0 end
@@ -4097,7 +4102,7 @@ Nikon.ISOInfo = binaryDataAttrs {
         Name = 'ISO',
         Notes = 'val = 100 * 2**(raw/12-5)',
         Priority = 0, -- because people like to see rounded-off values if they exist
-        ValueConv = function(_self, val) return 100 * math.exp((val / 12 - 5) * log(2)) end,
+        ValueConv = function(_self, val) return 100 * exp((val / 12 - 5) * log(2)) end,
         ValueConvInv = function(_self, val) return (log(val / 100) / log(2) + 5) * 12 end,
         PrintConv = function(_self, val) return int(val + 0.5) end,
         PrintConvInv = function(_self, val) return val end,
@@ -4142,7 +4147,7 @@ Nikon.ISOInfo = binaryDataAttrs {
     [6] = {
         Name = 'ISO2',
         Notes = 'val = 100 * 2**(raw/12-5)',
-        ValueConv = function(_self, val) return 100 * math.exp((val / 12 - 5) * log(2)) end,
+        ValueConv = function(_self, val) return 100 * exp((val / 12 - 5) * log(2)) end,
         ValueConvInv = function(_self, val) return (log(val / 100) / log(2) + 5) * 12 end,
         PrintConv = function(_self, val) return int(val + 0.5) end,
         PrintConvInv = function(_self, val) return val end,
@@ -6196,7 +6201,7 @@ Nikon.ShotInfo = binaryDataAttrs {
 Nikon.ShotInfoD40 = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     VARS = { ID_LABEL = 'Index' },
     IS_SUBDIR = { 729 },
     WRITABLE = 1,
@@ -6231,7 +6236,7 @@ Nikon.ShotInfoD40 = {
 Nikon.ShotInfoD80 = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     VARS = { ID_LABEL = 'Index' },
     IS_SUBDIR = { 748 },
     WRITABLE = 1,
@@ -6310,7 +6315,7 @@ Nikon.ShotInfoD80 = {
 Nikon.ShotInfoD90 = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     VARS = { ID_LABEL = 'Index' },
     IS_SUBDIR = { 0x374 },
     WRITABLE = 1,
@@ -6332,7 +6337,7 @@ Nikon.ShotInfoD90 = {
     },
     [0x2b5] = { -- #JD (same value found at offset 0x39, 0x2bf, 0x346)
         Name = 'ISO2',
-        ValueConv = function(_self, val) return 100 * math.exp((val / 12 - 5) * log(2)) end,
+        ValueConv = function(_self, val) return 100 * exp((val / 12 - 5) * log(2)) end,
         ValueConvInv = function(_self, val) return (log(val / 100) / log(2) + 5) * 12 end,
         PrintConv = function(_self, val) return int(val + 0.5) end,
         PrintConvInv = function(_self, val) return val end,
@@ -6355,7 +6360,7 @@ Nikon.ShotInfoD90 = {
 Nikon.ShotInfoD3a = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     VARS = { ID_LABEL = 'Index' },
     IS_SUBDIR = { 0x301 },
     WRITABLE = 1,
@@ -6372,7 +6377,7 @@ Nikon.ShotInfoD3a = {
     },
     [0x256] = { -- #JD (same value found at offset 0x26b)
         Name = 'ISO2',
-        ValueConv = function(_self, val) return 100 * math.exp((val / 12 - 5) * log(2)) end,
+        ValueConv = function(_self, val) return 100 * exp((val / 12 - 5) * log(2)) end,
         ValueConvInv = function(_self, val) return (log(val / 100) / log(2) + 5) * 12 end,
         PrintConv = function(_self, val) return int(val + 0.5) end,
         PrintConvInv = function(_self, val) return val end,
@@ -6418,7 +6423,7 @@ Nikon.ShotInfoD3a = {
 Nikon.ShotInfoD3b = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     VARS = { ID_LABEL = 'Index' },
     IS_SUBDIR = { 0x30a },
     WRITABLE = 1,
@@ -6450,7 +6455,7 @@ Nikon.ShotInfoD3b = {
     },
     [0x25d] = {
         Name = 'ISO2',
-        ValueConv = function(_self, val) return 100 * math.exp((val / 12 - 5) * log(2)) end,
+        ValueConv = function(_self, val) return 100 * exp((val / 12 - 5) * log(2)) end,
         ValueConvInv = function(_self, val) return (log(val / 100) / log(2) + 5) * 12 end,
         PrintConv = function(_self, val) return int(val + 0.5) end,
         PrintConvInv = function(_self, val) return val end,
@@ -6512,7 +6517,7 @@ Nikon.ShotInfoD3b = {
 Nikon.ShotInfoD3X = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     VARS = { ID_LABEL = 'Index' },
     IS_SUBDIR = { 0x30b },
     WRITABLE = 1,
@@ -6534,7 +6539,7 @@ Nikon.ShotInfoD3X = {
     },
     [0x25d] = {
         Name = 'ISO2',
-        ValueConv = function(_self, val) return 100 * math.exp((val / 12 - 5) * log(2)) end,
+        ValueConv = function(_self, val) return 100 * exp((val / 12 - 5) * log(2)) end,
         ValueConvInv = function(_self, val) return (log(val / 100) / log(2) + 5) * 12 end,
         PrintConv = function(_self, val) return int(val + 0.5) end,
         PrintConvInv = function(_self, val) return val end,
@@ -6557,7 +6562,7 @@ Nikon.ShotInfoD3X = {
 Nikon.ShotInfoD3S = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     VARS = { ID_LABEL = 'Index' },
     IS_SUBDIR = { 0x2ce },
     WRITABLE = 1,
@@ -6588,7 +6593,7 @@ Nikon.ShotInfoD3S = {
     },
     [0x221] = {
         Name = 'ISO2',
-        ValueConv = function(_self, val) return 100 * math.exp((val / 12 - 5) * log(2)) end,
+        ValueConv = function(_self, val) return 100 * exp((val / 12 - 5) * log(2)) end,
         ValueConvInv = function(_self, val) return (log(val / 100) / log(2) + 5) * 12 end,
         PrintConv = function(_self, val) return int(val + 0.5) end,
         PrintConvInv = function(_self, val) return val end,
@@ -6629,7 +6634,7 @@ Nikon.ShotInfoD3S = {
 Nikon.ShotInfoD300a = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     VARS = { ID_LABEL = 'Index' },
     IS_SUBDIR = { 790 },
     WRITABLE = 1,
@@ -6646,7 +6651,7 @@ Nikon.ShotInfoD300a = {
     },
     [604] = {
         Name = 'ISO2',
-        ValueConv = function(_self, val) return 100 * math.exp((val / 12 - 5) * log(2)) end,
+        ValueConv = function(_self, val) return 100 * exp((val / 12 - 5) * log(2)) end,
         ValueConvInv = function(_self, val) return (log(val / 100) / log(2) + 5) * 12 end,
         PrintConv = function(_self, val) return int(val + 0.5) end,
         PrintConvInv = function(_self, val) return val end,
@@ -6721,7 +6726,7 @@ Nikon.ShotInfoD300a = {
 Nikon.ShotInfoD300b = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     VARS = { ID_LABEL = 'Index' },
     DATAMEMBER = { 4 },
     IS_SUBDIR = { 802 },
@@ -6746,7 +6751,7 @@ Nikon.ShotInfoD300b = {
     },
     [613] = {
         Name = 'ISO2',
-        ValueConv = function(_self, val) return 100 * math.exp((val / 12 - 5) * log(2)) end,
+        ValueConv = function(_self, val) return 100 * exp((val / 12 - 5) * log(2)) end,
         ValueConvInv = function(_self, val) return (log(val / 100) / log(2) + 5) * 12 end,
         PrintConv = function(_self, val) return int(val + 0.5) end,
         PrintConvInv = function(_self, val) return val end,
@@ -6871,7 +6876,7 @@ Nikon.ShotInfoD300b = {
 Nikon.ShotInfoD300S = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     VARS = { ID_LABEL = 'Index' },
     IS_SUBDIR = { 804 },
     WRITABLE = 1,
@@ -6893,7 +6898,7 @@ Nikon.ShotInfoD300S = {
     },
     [613] = {
         Name = 'ISO2',
-        ValueConv = function(_self, val) return 100 * math.exp((val / 12 - 5) * log(2)) end,
+        ValueConv = function(_self, val) return 100 * exp((val / 12 - 5) * log(2)) end,
         ValueConvInv = function(_self, val) return (log(val / 100) / log(2) + 5) * 12 end,
         PrintConv = function(_self, val) return int(val + 0.5) end,
         PrintConvInv = function(_self, val) return val end,
@@ -6916,7 +6921,7 @@ Nikon.ShotInfoD300S = {
 Nikon.ShotInfoD700 = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     VARS = { ID_LABEL = 'Index' },
     IS_SUBDIR = { 804 },
     WRITABLE = 1,
@@ -6938,7 +6943,7 @@ Nikon.ShotInfoD700 = {
     },
     [613] = { -- 0x265
         Name = 'ISO2',
-        ValueConv = function(_self, val) return 100 * math.exp((val / 12 - 5) * log(2)) end,
+        ValueConv = function(_self, val) return 100 * exp((val / 12 - 5) * log(2)) end,
         ValueConvInv = function(_self, val) return (log(val / 100) / log(2) + 5) * 12 end,
         PrintConv = function(_self, val) return int(val + 0.5) end,
         PrintConvInv = function(_self, val) return val end,
@@ -6961,7 +6966,7 @@ Nikon.ShotInfoD700 = {
 Nikon.ShotInfoD780 = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     VARS = { ID_LABEL = 'Index', NIKON_OFFSETS = 0x24 },
     DATAMEMBER = { 0x04 },
     IS_SUBDIR = { 0x9c },
@@ -6994,7 +6999,7 @@ Nikon.ShotInfoD780 = {
 Nikon.ShotInfoD5000 = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     VARS = { ID_LABEL = 'Index' },
     IS_SUBDIR = { 0x378 },
     WRITABLE = 1,
@@ -7016,7 +7021,7 @@ Nikon.ShotInfoD5000 = {
     },
     [0x2b5] = { -- (also found at 0x2c0)
         Name = 'ISO2',
-        ValueConv = function(_self, val) return 100 * math.exp((val / 12 - 5) * log(2)) end,
+        ValueConv = function(_self, val) return 100 * exp((val / 12 - 5) * log(2)) end,
         ValueConvInv = function(_self, val) return (log(val / 100) / log(2) + 5) * 12 end,
         PrintConv = function(_self, val) return int(val + 0.5) end,
         PrintConvInv = function(_self, val) return val end,
@@ -7039,7 +7044,7 @@ Nikon.ShotInfoD5000 = {
 Nikon.ShotInfoD5100 = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     VARS = { ID_LABEL = 'Index' },
     IS_SUBDIR = { 0x407 },
     WRITABLE = 1,
@@ -7073,7 +7078,7 @@ Nikon.ShotInfoD5100 = {
 Nikon.ShotInfoD5200 = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     VARS = { ID_LABEL = 'Index' },
     IS_SUBDIR = { 0xcd5 },
     WRITABLE = 1,
@@ -7110,7 +7115,7 @@ Nikon.ShotInfoD5200 = {
 Nikon.ShotInfoD7000 = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     VARS = { ID_LABEL = 'Index' },
     IS_SUBDIR = { 1028 },
     WRITABLE = 1,
@@ -7155,7 +7160,7 @@ Nikon.ShotInfoD7000 = {
 Nikon.ShotInfoD7500 = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     VARS = { ID_LABEL = 'Index', NIKON_OFFSETS = 0x0c },
     DATAMEMBER = { 0x04 },
     IS_SUBDIR = { 0xa0 },
@@ -7188,7 +7193,7 @@ Nikon.ShotInfoD7500 = {
 Nikon.ShotInfoD800 = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     VARS = { ID_LABEL = 'Index' },
     IS_SUBDIR = { 0x6ec },
     WRITABLE = 1,
@@ -7308,7 +7313,7 @@ Nikon.ShotInfoD800 = {
 Nikon.ShotInfoD500 = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     VARS = { ID_LABEL = 'Index', NIKON_OFFSETS = 0x0c },
     DATAMEMBER = { 0x04 },
     IS_SUBDIR = { 0x10, 0x14, 0x2c, 0x50, 0x58, 0xa0, 0xa8 },
@@ -7764,7 +7769,7 @@ Nikon.OtherInfoD500 = binaryDataAttrs {
 Nikon.ShotInfoD6 = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     VARS = { ID_LABEL = 'Index', NIKON_OFFSETS = 0x24 },
     IS_SUBDIR = { 0x30, 0x9c, 0xa4 },
     WRITABLE = 1,
@@ -7996,7 +8001,7 @@ Nikon.IntervalInfoD6 = binaryDataAttrs {
 Nikon.ShotInfoD610 = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     VARS = { ID_LABEL = 'Index' },
     IS_SUBDIR = { 0x07cf },
     WRITABLE = 1,
@@ -8026,7 +8031,7 @@ Nikon.ShotInfoD610 = {
 Nikon.ShotInfoD810 = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     VARS = { ID_LABEL = 'Index', NIKON_OFFSETS = 0x0c },
     DATAMEMBER = { 0x04 },
     IS_SUBDIR = { 0x10, 0x24, 0x38, 0x40, 0x84 },
@@ -8327,7 +8332,7 @@ Nikon.ISOAutoInfoD810 = binaryDataAttrs {
 Nikon.ShotInfoD850 = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     VARS = { ID_LABEL = 'Index', NIKON_OFFSETS = 0x0c },
     DATAMEMBER = { 0x04 },
     IS_SUBDIR = { 0x10, 0x4c, 0x58, 0xa0 },
@@ -8423,7 +8428,7 @@ Nikon.MoreSettingsD850 = binaryDataAttrs {
 Nikon.ShotInfoD4 = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     VARS = { ID_LABEL = 'Index' },
     IS_SUBDIR = { 0x0751 },
     WRITABLE = 1,
@@ -8454,7 +8459,7 @@ Nikon.ShotInfoD4 = {
 Nikon.ShotInfoD4S = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     VARS = { ID_LABEL = 'Index' },
     DATAMEMBER = { 4 },
     IS_SUBDIR = { 0x189d, 0x193d, 0x350b },
@@ -8745,7 +8750,7 @@ Nikon.ShotInfoD4S = {
 Nikon.ShotInfoZ6III = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     VARS = { ID_LABEL = 'Index', NIKON_OFFSETS = 0x24 },
     DATAMEMBER = { 0x04 },
     IS_SUBDIR = { 0x30, 0x88, 0x90 },
@@ -8852,7 +8857,7 @@ Nikon.ShotInfoZ6III = {
 Nikon.ShotInfoZ7II = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     VARS = { ID_LABEL = 'Index', NIKON_OFFSETS = 0x24 },
     DATAMEMBER = { 0x04 },
     IS_SUBDIR = { 0x30, 0x38, 0x88, 0x98, 0xa0 },
@@ -8985,7 +8990,7 @@ Nikon.PortraitInfoZ7II = binaryDataAttrs {
             local v = split(' ', val)
             local brightness = num(v[2]) == 128 and 'Brightness: Neutral' or sprintf('Brightness: %+.1f', (num(v[2]) - 128) / 4)
             local color = num(v[1]) == 128 and 'Color: Neutral' or
-                sprintf('%s: %.1f', num(v[1]) > 128 and 'Yellow' or 'Magenta', math.abs(num(v[1]) - 128) / 4)
+                sprintf('%s: %.1f', num(v[1]) > 128 and 'Yellow' or 'Magenta', abs(num(v[1]) - 128) / 4)
             -- will return something like: 'Magenta: 1.0  Brightness: Neutral'
             return color .. " " .. brightness
         end,
@@ -9009,7 +9014,7 @@ Nikon.MenuInfoZ7II = binaryDataAttrs {
 Nikon.ShotInfoZ8 = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     VARS = { ID_LABEL = 'Index', NIKON_OFFSETS = 0x24 },
     DATAMEMBER = { 0x04 },
     IS_SUBDIR = { 0x30, 0x80, 0x84, 0x8c },
@@ -9087,7 +9092,7 @@ Nikon.ShotInfoZ8 = {
 Nikon.ShotInfoZ9 = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     VARS = { ID_LABEL = 'Index', NIKON_OFFSETS = 0x24 },
     DATAMEMBER = { 0x04 },
     IS_SUBDIR = { 0x30, 0x58, 0x80, 0x84, 0x8c },
@@ -14184,13 +14189,17 @@ function Nikon.Decrypt(dataPt, start, len, serial, count)
         cj, ck = cj0, ck0
     end
     if len <= 0 then return dataPt end
-    local data = { unpack('C*', substr(dataPt, start, len)) }
-    for i = 1, #data do
-        cj = (cj + ci0 * ck) & 0xff
-        ck = (ck + 1) & 0xff
-        data[i] = data[i] ~ cj
-    end
-    return substr(dataPt, 0, start) .. pack('C*', table.unpack(data)) .. substr(dataPt, start + len)
+    -- (port: util.nikonDecrypt of lexiftool.util runs these lines in C -- per
+    --  byte a pack/unpack element and the loop in Lua made most of the time
+    --  of writing a Nikon JPEG; it returns the decrypted bytes)
+    -- local data = { unpack('C*', substr(dataPt, start, len)) }
+    -- for i = 1, #data do
+    --     cj = (cj + ci0 * ck) & 0xff
+    --     ck = (ck + 1) & 0xff
+    --     data[i] = data[i] ~ cj
+    -- end
+    -- return substr(dataPt, 0, start) .. pack('C*', table.unpack(data)) .. substr(dataPt, start + len)
+    return substr(dataPt, 0, start) .. nikonDecrypt(substr(dataPt, start, len), ci0, cj, ck) .. substr(dataPt, start + len)
 end
 local Decrypt = Nikon.Decrypt
 --------------------------------------------------------------------------------
@@ -14227,7 +14236,7 @@ function Nikon.ProcessNikonApp(et, dirInfo)
         dirInfo.DataPos = fileEnd - trailerLen
         if dirInfo.OutFile then
             -- (upstream `$$et{DEL_GROUP}{NikonApp}`, see IsGroupDeleted)
-            if Writer.IsGroupDeleted(et, 'NikonApp') then
+            if Writer().IsGroupDeleted(et, 'NikonApp') then
                 et:VPrint(0, '  Deleting NikonApp trailer (' .. trailerLen .. " bytes)\n")
                 et.CHANGED = (et.CHANGED or 0) + 1
             -- just copy the trailer when writing (read directly into output buffer)
@@ -14621,7 +14630,7 @@ function ProcessNikonEncrypted(et, dirInfo, tagTablePtr)
     local rtnVal
     if truthy(isWriting) then
         local changed = et.CHANGED
-        rtnVal = Writer.WriteBinaryData(et, subdirInfo, tagTablePtr)
+        rtnVal = Writer().WriteBinaryData(et, subdirInfo, tagTablePtr)
         -- (upstream WriteBinaryData always returns the directory data; the
         --  port's returns undef when it changed nothing)
         if rtnVal == nil then rtnVal = substr(data, offset, length(data) - offset) end

@@ -3,11 +3,19 @@
 Ported modules reach every Perl built-in through the facade
 `src/lexiftool/perl.lua` (`require('lexiftool.perl')`); they never call raw
 `string.*`/`table.*`/`os.*` for an operation that maps to a Perl built-in.
+The facade is that one module and the one table it returns; its code lives
+in the parts `src/lexiftool/perl/*.lua` (core, regex, numeric, sprintf,
+time, os, pack, list, eval -- `perl.lua` lists what each holds), which
+`perl.lua` loads and which nothing else requires. The eval part (the
+Perl-subset interpreter) loads on the first call of `perl.eval`,
+`perl.setArg` or `perl.unsupported`, so a run that evaluates no Perl code
+never loads it; the keys exist from the start. "The facade" below means
+all of these files.
 This document is the contract of its functions. When a call site uses the
 facade and when plain Lua is right is a rule of
 [conventions.md](conventions.md#3a-facade-or-raw-lua-what-decides); the
-comments in `perl.lua` describe how each function does what is promised
-here.
+comments in the facade's files describe how each function does what is
+promised here.
 
 ## 1. Conventions: Perl semantics everywhere
 
@@ -50,9 +58,9 @@ facade knows this.
 | `$s =~ s/pat/CODE/e` | `perl.subst(s, pat, function(c1, c2, ...) ... end)` | the captures arrive as arguments |
 | `$s =~ tr/SEARCH/REPL/cds` (also `y///`) | `perl.tr(s, search, repl[, flags])` | byte-wise; returns (new string, count); ranges and backslash escapes as in perlop |
 | `eval $code` on `$_`, where `$code` is only `tr///`/`y///`/`s///` statements | `perl.compileEdit(code)` | returns `function(v) -> v'`, or nil for anything beyond that subset (treat as an eval that failed to compile); used for the `Filter` option |
-| `eval $code` of user code (the `-if` condition, `${TAG;EXPR}`) | `perl.eval(code, vars[, funcs])` | an interpreter for the subset of Perl such code uses (perl.lua lists it; [differences.md](differences.md) for users); variables by name in `vars` (`$_` is `vars._`, written back), helper functions in `funcs`; dies with Perl's `syntax error ...`, or with `Perl syntax unsupported in lexiftool: WHAT (near "...")` for valid Perl outside the subset -- `perl.isUnsupported(e)` tells that one apart |
+| `eval $code` of user code (the `-if` condition, `${TAG;EXPR}`) | `perl.eval(code, vars[, funcs])` | an interpreter for the subset of Perl such code uses (perl/eval.lua lists it; [differences.md](differences.md) for users); variables by name in `vars` (`$_` is `vars._`, written back), helper functions in `funcs`; dies with Perl's `syntax error ...`, or with `Perl syntax unsupported in lexiftool: WHAT (near "...")` for valid Perl outside the subset -- `perl.isUnsupported(e)` tells that one apart |
 | `$ENV{NAME}` (read) | `perl.getenv(name)` | only where upstream reads %ENV (the .ExifTool_config lookup); the library writes no environment -- upstream's `$ENV{TZ} = ...; tzset` of the `TimeZone` option is `perl.setObjectTimeZone(obj, value)`, a zone of that object |
-| `eval { require Module }` | `ok, mod = perl.evalRequire('Module::Name')` | true plus the module (`Module::func` is `mod.func`), or false; `Module::Name` maps to the Lua module `Module.Name`. CPAN modules without a Lua counterpart (Brotli, Lzma, Bunzip2, Unicode::GCString, Time::HiRes, File::Basename, the Win32 modules) are the facade's own, over the required rocks and `lexiftool.sys`, with the subset upstream calls; `MODULE_LOADERS` in perl.lua lists them, each loader documents its functions |
+| `eval { require Module }` | `ok, mod = perl.evalRequire('Module::Name')` | true plus the module (`Module::func` is `mod.func`), or false; `Module::Name` maps to the Lua module `Module.Name`. CPAN modules without a Lua counterpart (Brotli, Lzma, Bunzip2, Unicode::GCString, Time::HiRes, File::Basename, the Win32 modules) are the facade's own, over the required rocks and `lexiftool.sys`, with the subset upstream calls; `MODULE_LOADERS` in perl/os.lua lists them, each loader documents its functions |
 | `open FH, EXPR` (two-argument form) | `FH = perl.open(expr)` | the Lua file, or nil plus the error text; EXPR as in Perl: `<NAME`/bare NAME, `>`, `>>`, `+<`, `CMD|`, `|CMD`, `-` (STDIN/STDOUT), `&=FD` after a mode; surrounding whitespace dropped, the name ends at the first NUL (`" NAME\0"`) |
 | `utime ATIME, MTIME, LIST` | `perl.utime(atime, mtime, ...)` | the number of files changed; LIST may hold names and open Lua files (Perl's futimes form); only the integer part of a time counts, both times undef set the current time |
 | `-r $file` (and `-e -f -d -p -S -s -l`) | `perl.filetest(op, path)` | `op` is the letter; `-r`: the file can be opened for reading; `-l` tests the link itself (lstat), so it is true for a dangling symbolic link that `-e` does not find; the other tests follow a link to its target on every platform (on Windows `lexiftool.sys`' stat resolves it, where the CRT's `_stat64` reports the link itself) |
@@ -67,13 +75,15 @@ facade knows this.
 | `$a cmp $b`, `$a lt $b` (`gt`: `perl.lt(b, a)`) | `perl.cmp(a, b)`, `perl.lt(a, b)` | stringified, compared as unsigned bytes (Lua's `<` on strings uses `strcoll`) |
 | number → string (SV) | `perl.str(n)` | Perl-compatible rounding/formatting: `%.15g`, always `.`, no `.0` on an integral float, undef as `''` |
 | `"$val m"`, `$a . $b` with a number | `perl.str(val) .. ' m'` | Lua's `..` prints an integral float as `2.0` |
-| string → number (`$x / 2`, `$x + 0`, `$x < 3`) | `perl.num(x[, op])` | leading numeric prefix, hex is 0, Inf/NaN; with `op` (the Perl operator: `'/'`, `'+'`, `'<'`, ...) a non-numeric string warns like `use warnings` (`Argument "abc" isn't numeric in division (/)`) through `perl.warn`; `perl.int`/`perl.log`/`perl.sprintf` warn the same way; undef numifies silently |
-| `$val / 2`, `$val > 0`, `$val & 0x0f` on a value that may be a string | Lua's own operator | loading the facade gives the string metatable arithmetic, order and bitwise metamethods that numify like `perl.num(x, op)` (`'12abc' / 2` is 6 and warns, `'1' / '0'` dies "Illegal division by zero", bitwise results are Perl's UV). Not covered: `==`/`~=` between a string and a number, two strings in an order comparison, and nil -- use `perl.num(x, op)` there (perl.lua lists the remaining limits) |
+| string → number (`$x / 2`, `$x + 0`, `$x < 3`) | `perl.num(x[, op])` | leading numeric prefix, hex is 0, Inf/NaN; a whole decimal integer an IV up to 2^63-1, a UV object up to 2^64-1 (conventions.md §3b), a double beyond, with a fraction or exponent, or with trailing garbage (Perl's grok_number); with `op` (the Perl operator: `'/'`, `'+'`, `'<'`, ...) a non-numeric string warns like `use warnings` (`Argument "abc" isn't numeric in division (/)`) through `perl.warn`; `perl.int`/`perl.log`/`perl.sprintf` warn the same way; undef numifies silently |
+| `$val / 2`, `$val > 0`, `$val & 0x0f` on a value that may be a string | Lua's own operator | loading the facade gives the string metatable arithmetic, order and bitwise metamethods that numify like `perl.num(x, op)` (`'12abc' / 2` is 6 and warns, `'1' / '0'` dies "Illegal division by zero", bitwise results are Perl's UV). Not covered: `==`/`~=` between a string and a number, two strings in an order comparison, and nil -- use `perl.num(x, op)` there (perl/numeric.lua lists the remaining limits) |
 | `-$x` (unary minus) | `perl.neg(x)` | a non-numeric string starting with a letter becomes `"-" .. x`, one starting with `+`/`-` flips the sign character (Perl's pp_negate); otherwise numeric negation, warning "isn't numeric in negation (-)" |
 | string building `$buf .= $x` | `buf:append(x)` on a carray (`require('carray')`) | mutable byte buffer; see §4 |
 | `map { BLOCK } @a` | `perl.map(fn, list)` | fn gets the element (`$_`) and may return several values; undef ones are skipped |
 | `join($sep, @a)` | `perl.join(sep, list)` | elements stringified like Perl (`708`, not `708.0`) |
 | `log($x)` | `perl.log(x)` | dies like Perl for x <= 0 ("Can't take log of 0") |
+| `int($x)`, `abs($x)` | `perl.int(x)`, `perl.abs(x)` | numify like Perl (warning "isn't numeric in int"/"abs"); an integer result where Perl's pp_int/pp_abs give one: an IV, a UV object from 2^63 on (`abs` of IV_MIN, `int(1e19)`), and for a value Perl reads as an integer -- an integral double below 2^53, a string with an exponent such as `"-1e16"` -- its integer (`abs(-1e15)` prints `1000000000000000`); a double otherwise |
+| `sqrt`, `exp`, `sin`, `cos`, `atan2` | `perl.sqrt(x)`, `perl.exp(x)`, `perl.sin(x)`, `perl.cos(x)`, `perl.atan2(y, x)` | numify like Perl (a UV object as the nearest double, warning "isn't numeric in sqrt" etc.), always a double; `sqrt` dies like Perl for x < 0 ("Can't take sqrt of -1"). Lua's `math` functions raise on a UV object and do not numify a string the way Perl does |
 | `$x =~ /pat/` with `$x` undef | `perl.isMatch(nil, pat)`, `perl.matches(nil, pat)` | undef matches as `''` and warns "Use of uninitialized value in pattern match (m//)" (without the variable name Perl adds for a plain variable); in a conversion the warning is the conversion error, as upstream |
 | `die $msg` inside an eval'd conversion | `perl.die(msg)` | tagged error: GetValue leaves the value undefined and warns `ValueConv Tag: msg`, as upstream's `eval`; any other Lua error propagates (`perl.isDie(e)` tells them apart) |
 | `"$x / ${x} / $a[0] / $h{k}"` | `perl.interp(s, env)` | opt-in, see §4a |
@@ -85,7 +95,7 @@ facade knows this.
 
 `perl.matches`/`isMatch`/`subst`/`split`/`findAll`/`eachMatch`/`eachSplit`
 hand `pat` as a string to the regex backend, the `lpcre` rock (PCRE2;
-required in `perl.lua` only), which compiles it once and keeps it in its
+required in the facade only), which compiles it once and keeps it in its
 LRU pattern cache. Use these where `pat` is a fixed string in the ported
 source, matching a literal `/pat/` in the Perl original. The subject may be
 a Lua string or a carray (§4): lpcre matches a carray on its buffer,

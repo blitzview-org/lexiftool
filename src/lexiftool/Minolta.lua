@@ -920,8 +920,8 @@ Minolta.Main = {
 
 Minolta.CameraSettings = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = function(...) return require('lexiftool.Writer').WriteBinaryData(...) end,
-    CHECK_PROC = function(...) return require('lexiftool.Writer').CheckBinaryData(...) end,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     PRIORITY = 0, -- not as reliable as other tags
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
@@ -1303,8 +1303,8 @@ Minolta.CameraSettings = {
 -- Camera settings used by the 7D (ref 8)
 Minolta.CameraSettings7D = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = function(...) return require('lexiftool.Writer').WriteBinaryData(...) end,
-    CHECK_PROC = function(...) return require('lexiftool.Writer').CheckBinaryData(...) end,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     PRIORITY = 0,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
@@ -1501,8 +1501,8 @@ Minolta.CameraSettings7D = {
 -- Camera settings used by the 5D (ref 8)
 Minolta.CameraSettings5D = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = function(...) return require('lexiftool.Writer').WriteBinaryData(...) end,
-    CHECK_PROC = function(...) return require('lexiftool.Writer').CheckBinaryData(...) end,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     PRIORITY = 0,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
@@ -1714,8 +1714,8 @@ Minolta.CameraSettings5D = {
 -- Camera settings used by the Sony DSLR-A100 (ref 20)
 Minolta.CameraInfoA100 = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = function(...) return require('lexiftool.Writer').WriteBinaryData(...) end,
-    CHECK_PROC = function(...) return require('lexiftool.Writer').CheckBinaryData(...) end,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     NOTES = 'Camera information for the Sony DSLR-A100.',
     WRITABLE = 1,
     PRIORITY = 0, -- may not be as reliable as other information
@@ -1807,8 +1807,8 @@ Minolta.CameraInfoA100 = {
 -- Image stabilization information used by the Sony DSLR-A100 (ref 20)
 Minolta.ISInfoA100 = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = function(...) return require('lexiftool.Writer').WriteBinaryData(...) end,
-    CHECK_PROC = function(...) return require('lexiftool.Writer').CheckBinaryData(...) end,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     NOTES = 'Image stabilization information for the Sony DSLR-A100.',
     WRITABLE = 1,
     PRIORITY = 0, -- may not be as reliable as other information
@@ -1828,8 +1828,8 @@ Minolta.ISInfoA100 = {
 -- Camera settings used by the Sony DSLR-A100 (ref PH)
 Minolta.CameraSettingsA100 = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = function(...) return require('lexiftool.Writer').WriteBinaryData(...) end,
-    CHECK_PROC = function(...) return require('lexiftool.Writer').CheckBinaryData(...) end,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     NOTES = 'Camera settings information for the Sony DSLR-A100.',
     WRITABLE = 1,
     PRIORITY = 0, -- may not be as reliable as other information
@@ -2410,8 +2410,8 @@ Minolta.CameraSettingsA100 = {
 
 Minolta.WBInfoA100 = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = function(...) return require('lexiftool.Writer').WriteBinaryData(...) end,
-    CHECK_PROC = function(...) return require('lexiftool.Writer').CheckBinaryData(...) end,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     NOTES = 'White balance information for the Sony DSLR-A100.',
     WRITABLE = 1,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },

@@ -16,7 +16,7 @@
 --               reads its chunk name: it takes the default directory of
 --               Geolocation.dat and AltNames.dat from it. Debug
 --               information is kept (tracebacks name file and line;
---               perl.lua compares chunk names in TL.croak).
+--               perl/time.lua compares chunk names in TL.croak).
 --
 --               Run with the Lua the modules are installed for: bytecode is
 --               bound to the Lua version that produced it. Each file is

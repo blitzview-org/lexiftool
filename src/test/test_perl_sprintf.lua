@@ -97,6 +97,12 @@ local CASES = {
     { '%.*f', { 2, 1/0 }, 2, 'Inf' },
     { '%.*f', { 2, nil }, 2, '0.00' },
     { '%.*f|%.*f', { 1, 0.25, '2', 0.25 }, 4, '0.2|0.25' },
+    -- (formats of the same argument kinds share one compiled runner chunk;
+    --  each keeps its own format and plan, also on the slow path)
+    { '%d:%d', { 3, 4 }, 2, '3:4' },
+    { '%d.%d', { 'x', 5 }, 2, '0.5' },
+    { '<%s>', { nil }, 1, '<>' },
+    { '[%s]', { 'a' }, 1, '[a]' },
 }
 
 for _, c in ipairs(CASES) do

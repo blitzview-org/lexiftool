@@ -30,7 +30,8 @@
 --------------------------------------------------------------------------------
 
 local ExifTool = require('lexiftool')   -- (upstream `use Image::ExifTool qw(:DataAccess :Utils)`)
-local Writer = require('lexiftool.Writer')
+-- (Writer.pl's routines, loaded on first use like upstream's AUTOLOAD)
+local function Writer() return require('lexiftool.Writer') end
 local perl = require('lexiftool.perl')
 local substr = perl.substr
 local carray = require('carray')
@@ -63,7 +64,7 @@ local ConvertRational, ConvertXMPDate = XMP.ConvertRational, XMP.ConvertXMPDate
 local InflateStruct, CheckStruct = XMP.InflateStruct, XMP.CheckStruct
 local DeleteStruct, AddNewStruct = XMP.DeleteStruct, XMP.AddNewStruct
 -- (Writer.pl subs upstream calls as plain functions)
-local Write, Rationalize = Writer.Write, Writer.Rationalize
+local Write, Rationalize = ExifTool.Write, ExifTool.Rationalize
 local function AddTagToTable(...) return ExifTool.AddTagToTable(...) end
 -- (port helpers: Perl's `ref $x eq 'HASH'` / `ref $x eq 'ARRAY'` for a
 --  structure value, as XMPStruct.lua decides them, and for a tag table entry)
@@ -976,7 +977,7 @@ function WriteXMP.WriteXMP(et, dirInfo, tagTablePtr)
         et.XMP_ERROR = nil
 
         -- call InitWriteDirs to initialize FORCE_WRITE flags if necessary
-        if xmpFile and truthy(et:GetNewValue('ForceWrite')) then Writer.InitWriteDirs(et, { }, 'XMP') end
+        if xmpFile and truthy(et:GetNewValue('ForceWrite')) then Writer().InitWriteDirs(et, { }, 'XMP') end
         -- set changed if we are ForceWrite tag was set to "XMP"
         if et.FORCE_WRITE and et.FORCE_WRITE.XMP then changed = changed + 1 end
 
@@ -1067,7 +1068,7 @@ function WriteXMP.WriteXMP(et, dirInfo, tagTablePtr)
     local tagInfoList, structList, delLangPath, delLangPaths, delAllLang, firstNewPath, langTags =
         { }, { }, nil, { }, { }, nil, { }
     local writeGroup = dirInfo.WriteGroup
-    for _, ti in ipairs(perl.sort(Writer.GetNewTagInfoList(et), ByTagName)) do
+    for _, ti in ipairs(perl.sort(Writer().GetNewTagInfoList(et), ByTagName)) do
         tagInfo = ti
         if et:GetGroup(tagInfo, 0) ~= 'XMP' then goto nextInfo end
         if tagInfo.Name == 'XMP' then goto nextInfo end -- (ignore full XMP block if we didn't write it already)
@@ -1231,8 +1232,8 @@ function WriteXMP.WriteXMP(et, dirInfo, tagTablePtr)
             end
             break
         end
-        local nvHash = Writer.GetNewValueHash(et, tagInfo)
-        local overwrite = Writer.IsOverwriting(et, nvHash)
+        local nvHash = Writer().GetNewValueHash(et, tagInfo)
+        local overwrite = Writer().IsOverwriting(et, nvHash)
         local writable = tagInfo.Writable or ''
         local attrs, deleted, added, existed, newLang = { }
         -- set up variables to save/restore paths of deleted lang-alt tags
@@ -1273,7 +1274,7 @@ function WriteXMP.WriteXMP(et, dirInfo, tagTablePtr)
             pathPos = nil
             -- don't add if it didn't exist and not IsCreating and Avoid
             if not existed and not truthy(nvHash.IsCreating) and tagInfo.Avoid then added = nil end
-            if not (deleted or added or truthy(Writer.IsOverwriting(et, nvHash))) then goto nextTag end
+            if not (deleted or added or truthy(Writer().IsOverwriting(et, nvHash))) then goto nextTag end
             if existed and nvHash.CreateOnly then goto nextTag end
         elseif cap then
             if nvHash.CreateOnly then goto nextTag end   -- (necessary for List-type tags)
@@ -1314,7 +1315,7 @@ function WriteXMP.WriteXMP(et, dirInfo, tagTablePtr)
                             if oldLang ~= newLang then goto nextMatch end
                             -- only add new tag if we are overwriting this one
                             -- (note: this won't match if original XML contains CDATA!)
-                            addLang = Writer.IsOverwriting(et, nvHash, UnescapeXML(val))
+                            addLang = Writer().IsOverwriting(et, nvHash, UnescapeXML(val))
                             if not truthy(addLang) then goto nextMatch end
                         end
                         -- delete all if deleting "x-default" and writing with no LangCode
@@ -1339,7 +1340,7 @@ function WriteXMP.WriteXMP(et, dirInfo, tagTablePtr)
                             end
                         end
                         -- (note: this won't match if original XML contains CDATA!)
-                        if not truthy(Writer.IsOverwriting(et, nvHash, UnescapeXML(val))) then goto nextMatch end
+                        if not truthy(Writer().IsOverwriting(et, nvHash, UnescapeXML(val))) then goto nextMatch end
                     end
                     if perl.num(verbose) > 1 then
                         local grp = et:GetGroup(tagInfo, 1)

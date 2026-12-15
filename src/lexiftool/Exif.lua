@@ -106,6 +106,8 @@ local tsort = perl.tsort
 local perlStr = perl.str
 local lc = perl.lc
 local num_ = perl.num
+local abs, exp, sqrt, sin, cos, atan2 = perl.abs, perl.exp, perl.sqrt, perl.sin, perl.cos, perl.atan2
+local int, chr = perl.int, perl.chr
 
 -- Perl `splice(@a, off[, len])` (0-based offset): removes len elements (or
 -- all) of the Lua list a from off on and returns them as a new list (no facade function)
@@ -480,12 +482,6 @@ local ind = {
     [1] = 'Opt-in',
     [2] = 'Unspecified',
 }
-
--- Perl `int()` truncates toward zero (unlike Lua's math.floor, which rounds
--- toward negative infinity -- they differ for negative non-integers)
-local function perlInt(v)
-    return v >= 0 and math.floor(v) or math.ceil(v)
-end
 
 -- (port helpers for the 0x111/0x117 conditional lists below: upstream's
 --  `$$self{Compression} and $$self{Compression} eq "34892"`, and the A200
@@ -1614,7 +1610,7 @@ Exif.Main = {
         WriteGroup = 'IFD0',
         Count = 2,
         PrintConvColumns = 2,
-        PrintConv = require('lexiftool.JPEG').yCbCrSubSampling,
+        PrintConv = ExifTool.JPEG.yCbCrSubSampling,
         Priority = 0,
     },
     [0x213] = {
@@ -2511,7 +2507,7 @@ Exif.Main = {
         Format = 'rational64s', -- Leica M8 patch (incorrectly written as rational64u)
         Writable = 'rational64s',
         ValueConv = function(_self, val)
-            return ExifTool.IsFloat(val) and math.abs(val) < 100 and 2 ^ (-val) or 0
+            return ExifTool.IsFloat(val) and abs(val) < 100 and 2 ^ (-val) or 0
         end,
         ValueConvInv = function(_self, val) return val > 0 and -perl.log(val) / perl.log(2) or -100 end,
         PrintConv = function(_self, val) return PrintExposureTime(val) end,
@@ -2710,7 +2706,7 @@ Exif.Main = {
                 end
                 rtn[#rtn + 1] = v
             end
-            return perl.join(' ', { perlInt(#rtn / 2), table.unpack(rtn) })
+            return perl.join(' ', { int(#rtn / 2), table.unpack(rtn) })
         end,
     },
     [0x9290] = {
@@ -3022,7 +3018,7 @@ Exif.Main = {
     [0xa301] = {
         Name = 'SceneType',
         Writable = 'undef',
-        ValueConvInv = function(_self, val) return string.char(math.tointeger(perl.int(val)) & 0xff) end,
+        ValueConvInv = function(_self, val) return chr(val & 0xff) end,
         PrintConv = {
             [1] = 'Directly photographed',
         },
@@ -4392,7 +4388,7 @@ Exif.Main = {
         Name = 'FrameRate',
         Writable = 'rational64s',
         WriteGroup = 'IFD0',
-        PrintConv = function(_self, val) return perlInt(val * 1000 + 0.5) / 1000 end,
+        PrintConv = function(_self, val) return int(val * 1000 + 0.5) / 1000 end,
         PrintConvInv = function(_self, val) return val end,
     },
     [0xc772] = { -- #28
@@ -5347,7 +5343,7 @@ Exif.Composite = {
         Groups = { [2] = 'Camera' },
         Require = 'ScaleFactor35efl',
         ValueConv = function(_self, val)
-            return math.sqrt(24*24+36*36) / (val[0] * 1440)
+            return sqrt(24*24+36*36) / (val[0] * 1440)
         end,
         PrintConv = function(_self, val) return sprintf('%.3f mm', val) end,
     },
@@ -5444,12 +5440,12 @@ Exif.Composite = {
                 local d = 1000 * fd - focal
                 if d > 0 then corr = corr + focal / d end
             end
-            local fd2 = math.atan(36, 2 * focal * sf * corr)
+            local fd2 = atan2(36, 2 * focal * sf * corr)
             -- (NumStr, not tostring: Perl stringifies with 15 significant
             --  digits, Lua with more)
             local fov = { ExifTool.NumStr(fd2 * 360 / 3.14159) }
             if fd and fd > 0 and fd < 10000 then
-                fov[#fov + 1] = ExifTool.NumStr(2 * fd * math.sin(fd2) / math.cos(fd2))
+                fov[#fov + 1] = ExifTool.NumStr(2 * fd * sin(fd2) / cos(fd2))
             end
             return table.concat(fov, ' ')
         end,
@@ -5841,7 +5837,7 @@ function CalcScaleFactor35efl(et, val)
     if not (perlTruthy(diag) and ExifTool.IsFloat(diag)) then
         local m = perlTruthy(sens) and perlStr(sensXY):match(' (%d+%.?%d*)$')
         if m then
-            diag = math.sqrt(sens * sens + m * m)
+            diag = sqrt(sens * sens + m * m)
         else
             diag = nil
             local xsize = shift()
@@ -5849,8 +5845,8 @@ function CalcScaleFactor35efl(et, val)
             if perlTruthy(xsize) and perlTruthy(ysize) then
                 -- validate by checking aspect ratio because FocalPlaneX/YSize is not reliable
                 local a = xsize / ysize
-                if math.abs(a-1.3333) < .1 or math.abs(a-1.5) < .1 then
-                    diag = math.sqrt(xsize * xsize + ysize * ysize)
+                if abs(a-1.3333) < .1 or abs(a-1.5) < .1 then
+                    diag = sqrt(xsize * xsize + ysize * ysize)
                 end
             end
         end
@@ -5879,12 +5875,12 @@ function CalcScaleFactor35efl(et, val)
             -- calculate focal plane size in mm
             w = w * (units / x_res)
             h = h * (units / y_res)
-            diag = math.sqrt(w*w+h*h)
+            diag = sqrt(w*w+h*h)
             -- make sure size is reasonable
             if not (diag > 1 and diag < 100) then return nil end
         end
     end
-    return math.sqrt(36*36+24*24) * digz / diag
+    return sqrt(36*36+24*24) * digz / diag
 end
 
 -- Print exposure compensation fraction (upstream Exif.pm PrintFraction)
@@ -5894,12 +5890,12 @@ function PrintFraction(val)
         val = perl.num(val, '*') * 1.00001    -- avoid round-off errors
         if not perlTruthy(val) then
             str = '0'
-        elseif perlInt(val) / val > 0.999 then
-            str = sprintf('%+d', perlInt(val))
-        elseif (perlInt(val * 2)) / (val * 2) > 0.999 then
-            str = sprintf('%+d/2', perlInt(val * 2))
-        elseif (perlInt(val * 3)) / (val * 3) > 0.999 then
-            str = sprintf('%+d/3', perlInt(val * 3))
+        elseif int(val) / val > 0.999 then
+            str = sprintf('%+d', int(val))
+        elseif (int(val * 2)) / (val * 2) > 0.999 then
+            str = sprintf('%+d/2', int(val * 2))
+        elseif (int(val * 3)) / (val * 3) > 0.999 then
+            str = sprintf('%+d/3', int(val * 3))
         else
             str = sprintf('%+.3g', val)
         end
@@ -6417,8 +6413,8 @@ function PrintLensID(et, lensTypePrt, printConv, lensSpecPrt, lensType, focalLen
         if not perlTruthy(sf) then goto continue end
         -- check against LensSpec parameters if available
         if perlTruthy(sf0) then
-            if math.abs(sf - sf0) > 0.5 or math.abs(sa - sa0) > 0.15 or
-               math.abs(lf - lf0) > 0.5 or math.abs(la - la0) > 0.15 then goto continue end
+            if abs(sf - sf0) > 0.5 or abs(sa - sa0) > 0.15 or
+               abs(lf - lf0) > 0.5 or abs(la - la0) > 0.15 then goto continue end
             -- the basic parameters match, but also check against additional lens features:
             -- for Sony A and E lenses, the full LensSpec string should match with end of LensType,
             -- excluding any part between () at the end, and preceded by a space (the space
@@ -6463,12 +6459,12 @@ function PrintLensID(et, lensTypePrt, printConv, lensSpecPrt, lensType, focalLen
                 else
                     -- assume a log-log variation of max aperture with focal length
                     -- (see http://regex.info/blog/2006-10-05/263)
-                    aa = math.exp(perl.log(sa) + (perl.log(la) - perl.log(sa)) / (perl.log(lf) - perl.log(sf)) *
+                    aa = exp(perl.log(sa) + (perl.log(la) - perl.log(sa)) / (perl.log(lf) - perl.log(sf)) *
                                          (perl.log(focalLength) - perl.log(sf)))
                     -- a linear relationship between 1/FocalLength and 1/MaxAperture fits Sony better (ref 27)
                     --$aa = 1 / (1/$sa + (1/$focalLength - 1/$sf) * (1/$la - 1/$sa) / (1/$lf - 1/$sf));
                 end
-                local d = math.abs(maxAperture - aa)
+                local d = abs(maxAperture - aa)
                 if diff ~= nil then
                     if d > diff + 0.15 then goto continue end -- (0.15 is arbitrary)
                     if d < diff - 0.15 then best = {} end
@@ -7335,7 +7331,7 @@ function Exif.ProcessExif(et, dirInfo, tagTablePtr)
                     if actPt ~= offPt then
                         tip = tip .. sprintf('Actual offset: 0x%.4x\n', actPt)
                         local sign = actPt < offPt and '-' or ''
-                        tip = tip .. sprintf('Offset base: ' .. sign .. '0x%.4x\n', math.abs(actPt - offPt))
+                        tip = tip .. sprintf('Offset base: ' .. sign .. '0x%.4x\n', abs(actPt - offPt))
                         if style == 'H' then style = 'F' end  -- purple for different offsets
                     end
                     if perlTruthy(et.EXIF_POS) and not et.BASE_FUDGE then
@@ -7363,7 +7359,7 @@ function Exif.ProcessExif(et, dirInfo, tagTablePtr)
                             if actPt ~= num_(val, '!=') then
                                 tval = tval .. sprintf('\nActual offset: 0x%.4x', actPt)
                                 local sign = actPt < val and '-' or ''
-                                tval = tval .. sprintf('\nOffset base: ' .. sign .. '0x%.4x', math.abs(actPt - val))
+                                tval = tval .. sprintf('\nOffset base: ' .. sign .. '0x%.4x', abs(actPt - val))
                             end
                             if perlTruthy(et.EXIF_POS) and not et.BASE_FUDGE then
                                 tip = tip .. sprintf('File offset:   0x%.4x\n', actPt + et.EXIF_POS)

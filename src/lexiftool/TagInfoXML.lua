@@ -30,7 +30,8 @@
 --------------------------------------------------------------------------------
 
 local ExifTool = require('lexiftool')
-local Writer = require('lexiftool.Writer')
+-- (Writer.pl's routines, loaded on first use like upstream's AUTOLOAD)
+local function Writer() return require('lexiftool.Writer') end
 local XMP = require('lexiftool.XMP')
 local perl = require('lexiftool.perl')
 local matches, isMatch, isMatchDyn = perl.matches, perl.isMatch, perl.isMatchDyn
@@ -146,7 +147,7 @@ function TagInfoXML.Write(file, group, opts)
     local langInfo, langs, groups = {}, {}, {}
     if group then groups = split(':', group) end
 
-    Writer.LoadAllTables()  -- first load all our tables
+    Writer().LoadAllTables()  -- first load all our tables
     if not opts.NoDesc then
         defaultLang = ExifTool.defaultLang
         LoadLangModules(langInfo, opts.Lang) -- load necessary Lang modules
@@ -457,7 +458,7 @@ function TagInfoXML.BuildLangModules(file, updateFlag)
     local langInfo, different, changed, overrideDifferent = {}, {}, {}, nil
     local makeMissing = TagInfoXML.makeMissing
 
-    Writer.LoadAllTables()  -- first load all our tables
+    Writer().LoadAllTables()  -- first load all our tables
     -- generate our flattened tags
     local tableNames = {}
     for tn in pairs(ExifTool.GetAllTables()) do tableNames[#tableNames + 1] = tn end

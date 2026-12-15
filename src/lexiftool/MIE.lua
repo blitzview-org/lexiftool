@@ -23,7 +23,7 @@
 --                 keys): a Lua table with a numeric [1] key would read as
 --                 a conditional list.
 --               - An output file (`\$buff`) is a box `{ value = <carray> }`,
---                 written with Writer.Write; CheckMIE returns the changed
+--                 written with ExifTool.Write; CheckMIE returns the changed
 --                 value after its (nil) error, as this port's CHECK_PROC
 --                 contract allows.
 --               - The `MieElement:` loop label is the `nextMieElement` /
@@ -34,7 +34,8 @@
 local ExifTool = require('lexiftool')
 local Exif = require('lexiftool.Exif')    -- (upstream `use Image::ExifTool::Exif`)
 local GPS = require('lexiftool.GPS')      -- (upstream `use Image::ExifTool::GPS`)
-local Writer = require('lexiftool.Writer')
+-- (Writer.pl's routines, loaded on first use like upstream's AUTOLOAD)
+local function Writer() return require('lexiftool.Writer') end
 local RandomAccess = require('lexiftool.RandomAccess')
 local carray = require('carray')
 local perl = require('lexiftool.perl')
@@ -64,8 +65,8 @@ local Set32u = ExifTool.Set32u
 local ReadValue = ExifTool.ReadValue
 local GetTagTable = ExifTool.GetTagTable
 local AddTagToTable = ExifTool.AddTagToTable
-local Write = Writer.Write
-local WriteValue = Writer.WriteValue
+local Write = ExifTool.Write
+local WriteValue = ExifTool.WriteValue
 
 local MIE = {}
 
@@ -308,7 +309,7 @@ MIE.Meta = tableDefaults {
         SubDirectory = {
             TagTable = 'lexiftool.Exif.Main',
             ProcessProc = ExifTool.ProcessTIFF,
-            WriteProc = Writer.WriteTIFF,
+            WriteProc = ExifTool.WriteTIFF,
         },
     },
     Geo = {
@@ -368,14 +369,14 @@ MIE.Doc = tableDefaults {
     CreateDate  = { Groups = { [2] = 'Time' },
         Shift = 'Time',
         PrintConv = function(self, val) return self:ConvertDateTime(val) end,
-        PrintConvInv = function(self, val) return Writer.InverseDateTime(self, val) end,
+        PrintConvInv = function(self, val) return Writer().InverseDateTime(self, val) end,
     },
     EMail       = { Name = 'Email', Groups = { [2] = 'Author' } },
     Keywords    = { List = 1 },
     ModifyDate  = { Groups = { [2] = 'Time' },
         Shift = 'Time',
         PrintConv = function(self, val) return self:ConvertDateTime(val) end,
-        PrintConvInv = function(self, val) return Writer.InverseDateTime(self, val) end,
+        PrintConvInv = function(self, val) return Writer().InverseDateTime(self, val) end,
     },
     OriginalDate= {
         Name = 'DateTimeOriginal',
@@ -383,7 +384,7 @@ MIE.Doc = tableDefaults {
         Groups = { [2] = 'Time' },
         Shift = 'Time',
         PrintConv = function(self, val) return self:ConvertDateTime(val) end,
-        PrintConvInv = function(self, val) return Writer.InverseDateTime(self, val) end,
+        PrintConvInv = function(self, val) return Writer().InverseDateTime(self, val) end,
     },
     Phone       = { Name = 'PhoneNumber', Groups = { [2] = 'Author' } },
     References  = { List = 1 },
@@ -496,7 +497,7 @@ MIE.GPS = tableDefaults {
     DateTime = { Name = 'GPSDateTime', Groups = { [2] = 'Time' },
         Shift = 'Time',
         PrintConv = function(self, val) return self:ConvertDateTime(val) end,
-        PrintConvInv = function(self, val) return Writer.InverseDateTime(self, val) end,
+        PrintConvInv = function(self, val) return Writer().InverseDateTime(self, val) end,
     },
 }
 
@@ -895,7 +896,7 @@ function GetLangInfo(tagInfo, langCode)
     if sep == '-' then langCode = tr(langCode, '-', '_') end
     -- can only set locale on string types
     if tagInfo.Writable and tagInfo.Writable ~= 'string' then return nil end
-    return Writer.GetLangInfo(tagInfo, langCode)
+    return Writer().GetLangInfo(tagInfo, langCode)
 end
 
 --------------------------------------------------------------------------------
@@ -982,7 +983,7 @@ function CheckMIE(et, tagInfo, valPtr)
         units = found
         if units == nil then return 'Allowed units: (' .. join('|', ulist) .. ')' end
         local v2
-        err, v2 = Writer.CheckValue(val, format, tagInfo.Count)
+        err, v2 = Writer().CheckValue(val, format, tagInfo.Count)
         if v2 ~= nil then val = v2 end
         -- add units back onto value
         if not err then valPtr = val .. '(' .. units .. ')' end
@@ -996,7 +997,7 @@ function CheckMIE(et, tagInfo, valPtr)
             valPtr = et:Encode(valPtr, 'UTF8')
         end
         local v2
-        err, v2 = Writer.CheckValue(valPtr, format, tagInfo.Count)
+        err, v2 = Writer().CheckValue(valPtr, format, tagInfo.Count)
         if v2 ~= nil then valPtr = v2 end
     end
     return err, valPtr
@@ -1043,18 +1044,18 @@ function WriteMIEGroup(et, dirInfo, tagTablePtr)
 
     -- determine if we are deleting this group
     if et.DEL_GROUP and next(et.DEL_GROUP) ~= nil then
-        if Writer.IsGroupDeleted(et, 'MIE') or
-           Writer.IsGroupDeleted(et, grp) or
-           Writer.IsGroupDeleted(et, grp1) or
-           Writer.IsGroupDeleted(et, 'MIE' .. n)
+        if Writer().IsGroupDeleted(et, 'MIE') or
+           Writer().IsGroupDeleted(et, grp) or
+           Writer().IsGroupDeleted(et, grp1) or
+           Writer().IsGroupDeleted(et, 'MIE' .. n)
         then
             delGroup = 1
         end
     end
 
     -- prepare lookups and lists for writing
-    local newTags = Writer.GetNewTagInfoHash(et, tagTablePtr)
-    local addDirs, editDirs = Writer.GetAddDirHash(et, tagTablePtr, dirName)
+    local newTags = Writer().GetNewTagInfoHash(et, tagTablePtr)
+    local addDirs, editDirs = Writer().GetAddDirHash(et, tagTablePtr, dirName)
     local editTags = {}
     for k in pairs(newTags) do editTags[#editTags + 1] = k end
     for k in pairs(editDirs) do editTags[#editTags + 1] = k end
@@ -1253,7 +1254,7 @@ function WriteMIEGroup(et, dirInfo, tagTablePtr)
                         local writeProc = newInfo.SubDirectory.WriteProc
                         -- reset processed lookup to avoid errors in case of multiple EXIF blocks
                         et.PROCESSED = { }
-                        newVal = Writer.WriteDirectory(et, subdirInfo, subTablePtr, writeProc)
+                        newVal = Writer().WriteDirectory(et, subdirInfo, subTablePtr, writeProc)
                         if newVal ~= nil then
                             if newVal == '' then
                                 if newTag == tag then goto nextMieElement end -- deleting the directory
@@ -1270,7 +1271,7 @@ function WriteMIEGroup(et, dirInfo, tagTablePtr)
 
                     -- get the new tag information
                     newInfo = newTags[newTag]
-                    local nvHash = Writer.GetNewValueHash(et, newInfo)
+                    local nvHash = Writer().GetNewValueHash(et, newInfo)
                     local newVals = {}
 
                     -- write information only to specified group
@@ -1285,7 +1286,7 @@ function WriteMIEGroup(et, dirInfo, tagTablePtr)
                             if nvHash.CreateOnly then break end
                             isOverwriting = -1    -- force processing list elements individually
                         else
-                            isOverwriting = Writer.IsOverwriting(et, nvHash)
+                            isOverwriting = Writer().IsOverwriting(et, nvHash)
                             if not truthy(isOverwriting) then break end
                         end
                         local val, cmpVal
@@ -1323,13 +1324,13 @@ function WriteMIEGroup(et, dirInfo, tagTablePtr)
                                     end
                                     -- keep any list items that we aren't overwriting
                                     for _, v in ipairs(vals) do
-                                        if not truthy(Writer.IsOverwriting(et, nvHash, v)) then
+                                        if not truthy(Writer().IsOverwriting(et, nvHash, v)) then
                                             newVals[#newVals + 1] = v
                                         end
                                     end
                                 else
                                     -- test to see if we really want to overwrite the value
-                                    isOverwriting = Writer.IsOverwriting(et, nvHash, val)
+                                    isOverwriting = Writer().IsOverwriting(et, nvHash, val)
                                 end
                             end
                         end
@@ -1497,7 +1498,7 @@ function WriteMIEGroup(et, dirInfo, tagTablePtr)
                 local term = "~\0\0\0"
                 if not dirInfo.Parent then
                     -- write extended terminator for file-level group
-                    local len = Writer.Tell(outfile)
+                    local len = Writer().Tell(outfile)
                     -- include length of terminator itself minus original $outfile position
                     len = len + 10 - (dirInfo.OutPos or 0)
                     if truthy(len) and len <= 0x7fffffff then
@@ -1870,7 +1871,7 @@ function ProcessMIE(et, dirInfo)
         -- update DataPos and DirLen for ProcessTrailers()
         dirInfo.DataPos = pos
         dirInfo.DirLen = end_ - pos
-        if outfile and Writer.IsGroupDeleted(et, 'MIE') then
+        if outfile and Writer().IsGroupDeleted(et, 'MIE') then
             -- delete the trailer
             et:VPrint(0, "  Deleting MIE trailer\n")
             et.CHANGED = (et.CHANGED or 0) + 1
@@ -1913,7 +1914,7 @@ function ProcessMIE(et, dirInfo)
             -- we have the ability to create a MIE file from scratch
             buff = '' -- luacheck: ignore 311 (start from nothing)
             -- set byte order according to preferences
-            Writer.SetPreferredByteOrder(et)
+            Writer().SetPreferredByteOrder(et)
             isCreating = 1
         end
         if msg then
@@ -1947,7 +1948,7 @@ function ProcessMIE(et, dirInfo)
             }
             if outfile then
                 -- save start position in $outfile
-                subdirInfo.OutPos = Writer.Tell(outfile)
+                subdirInfo.OutPos = Writer().Tell(outfile)
                 -- generate lookup for MIE format codes if not done already
                 if next(mieCode) == nil then
                     for k, v in pairs(mieFormat) do
@@ -1960,7 +1961,7 @@ function ProcessMIE(et, dirInfo)
                 -- (note that this may re-initialize directories when writing trailer
                 --  to another type of image, but this is OK because we are done writing
                 --  the other format by the time we start writing the trailer)
-                Writer.InitWriteDirs(et, mieMap, 'MIE')
+                Writer().InitWriteDirs(et, mieMap, 'MIE')
                 subdirInfo.ToWrite = '~' .. MIEGroupFormat(1) .. "\x04\xfe0MIE\0\0\0\0"
                 msg = WriteMIEGroup(et, subdirInfo, tagTablePtr)
                 if truthy(msg) then

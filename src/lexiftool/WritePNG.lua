@@ -37,7 +37,8 @@
 --------------------------------------------------------------------------------
 
 local ExifTool = require('lexiftool')   -- (upstream `use Image::ExifTool qw(:DataAccess :Utils)`)
-local Writer = require('lexiftool.Writer')
+-- (Writer.pl's routines, loaded on first use like upstream's AUTOLOAD)
+local function Writer() return require('lexiftool.Writer') end
 local perl = require('lexiftool.perl')
 local length = perl.length
 local substr = perl.substr
@@ -50,7 +51,7 @@ local keys, sort = perl.keys, perl.sort
 local str = perl.str
 local truthy = perl.truthy
 local byte = string.byte
-local Write = Writer.Write
+local Write = ExifTool.Write
 local GetTagTable = ExifTool.GetTagTable
 
 local PNG = require('lexiftool.PNG')    -- (upstream `package Image::ExifTool::PNG`)
@@ -168,7 +169,7 @@ local function Add_iCCP(et, outfile)
         -- write new ICC data
         local tagTablePtr = GetTagTable('lexiftool.ICC_Profile.Main')
         local dirInfo = { Parent = 'PNG', DirName = 'ICC_Profile' }
-        local buff = Writer.WriteDirectory(et, dirInfo, tagTablePtr)
+        local buff = Writer().WriteDirectory(et, dirInfo, tagTablePtr)
         if buff ~= nil and truthy(length(buff)) then
             local profileName = et:GetNewValue(PNG.Main['iCCP-name'])
             if profileName == nil then profileName = 'icm' end
@@ -303,9 +304,9 @@ function AddChunks(et, outfile, ...)
         local tagInfo = addTags[tag]
         if tagInfo.FakeTag then goto nextTag end -- (iCCP-name)
         do
-            local nvHash = Writer.GetNewValueHash(et, tagInfo)
+            local nvHash = Writer().GetNewValueHash(et, tagInfo)
             -- (native PNG information is always preferred, so don't rely on just IsCreating)
-            if not (truthy(nvHash.IsCreating) or Writer.IsOverwriting(et, nvHash) > 0) then goto nextTag end
+            if not (truthy(nvHash.IsCreating) or Writer().IsOverwriting(et, nvHash) > 0) then goto nextTag end
             local val = et:GetNewValue(nvHash)
             if val ~= nil then
                 if truthy(nvHash.EditOnly) then goto nextTag end
@@ -349,7 +350,7 @@ function AddChunks(et, outfile, ...)
                 et:VPrint(0, 'Creating ' .. chunk .. " chunk:\n")
                 et.TIFF_TYPE = 'APP1'
                 tagTablePtr = GetTagTable('lexiftool.Exif.Main')
-                buff = Writer.WriteDirectory(et, dirInfo, tagTablePtr, Writer.WriteTIFF)
+                buff = Writer().WriteDirectory(et, dirInfo, tagTablePtr, ExifTool.WriteTIFF)
                 if buff ~= nil and truthy(length(buff)) then
                     if not truthy(WriteProfile(outfile, chunk, buff)) then err = 1 end
                 end
@@ -357,7 +358,7 @@ function AddChunks(et, outfile, ...)
                 et:VPrint(0, "Creating XMP iTXt chunk:\n")
                 tagTablePtr = GetTagTable('lexiftool.XMP.Main')
                 dirInfo.ReadOnly = 1
-                buff = Writer.WriteDirectory(et, dirInfo, tagTablePtr)
+                buff = Writer().WriteDirectory(et, dirInfo, tagTablePtr)
                 -- (`\$buff`: ValidateXMP edits it in place, so the box holds a carray)
                 local buffPt = { value = buff and carray.new('char'):append(buff) }
                 if buff ~= nil and truthy(length(buff)) and
@@ -379,7 +380,7 @@ function AddChunks(et, outfile, ...)
                 -- write new IPTC data (stored in a Photoshop directory)
                 dirInfo.DirName = 'Photoshop'
                 tagTablePtr = GetTagTable('lexiftool.Photoshop.Main')
-                buff = Writer.WriteDirectory(et, dirInfo, tagTablePtr)
+                buff = Writer().WriteDirectory(et, dirInfo, tagTablePtr)
                 if buff ~= nil and truthy(length(buff)) then
                     if not truthy(WriteProfile(outfile, 'iptc', buff, 'IPTC')) then err = 1 end
                 end
@@ -387,7 +388,7 @@ function AddChunks(et, outfile, ...)
                 et:VPrint(0, "Creating ICC profile:\n")
                 -- write new ICC data (only done if we couldn't create iCCP chunk)
                 tagTablePtr = GetTagTable('lexiftool.ICC_Profile.Main')
-                buff = Writer.WriteDirectory(et, dirInfo, tagTablePtr)
+                buff = Writer().WriteDirectory(et, dirInfo, tagTablePtr)
                 if buff ~= nil and truthy(length(buff)) then
                     if not truthy(WriteProfile(outfile, 'icm', buff, 'ICC')) then err = 1 end
                     et:Warn('Wrote ICC as a raw profile (no Compress::Zlib)')
@@ -397,7 +398,7 @@ function AddChunks(et, outfile, ...)
                 tagTablePtr = GetTagTable('lexiftool.PNG.PhysicalPixel')
                 local blank = "\0\0\x0b\x12\0\0\x0b\x12\x01" -- 2834 pixels per meter (72 dpi)
                 dirInfo.DataPt = blank
-                buff = Writer.WriteDirectory(et, dirInfo, tagTablePtr)
+                buff = Writer().WriteDirectory(et, dirInfo, tagTablePtr)
                 if buff ~= nil and truthy(length(buff)) then
                     buff = 'pHYs' .. buff -- CRC includes chunk name
                     local hdr = pack('N', length(buff) - 4)

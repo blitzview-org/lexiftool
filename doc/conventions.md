@@ -14,7 +14,8 @@ contract of the `perl` facade functions they refer to is in
 - On-disk paths are lowercase for Lua `require('lexiftool.JPEG')`; the
   visible file base name stays the same (case-preserved).
 - New helper modules have no Perl counterpart and are named without a Perl
-  path for which a mapping exists (`perl.lua`, `Helpers.lua`).
+  path for which a mapping exists (`perl.lua` and its parts in `perl/`,
+  `Helpers.lua`).
 - **Module table construction uses the module name, never a generic `M`.**
   Open with `local DPX = {}` and close with `return DPX` (see
   `src/lexiftool/DPX.lua` for the canonical shape). `local M = {} … return M`
@@ -39,6 +40,18 @@ contract of the `perl` facade functions they refer to is in
 - A module is `require`d at another module's top level only where upstream
   has the corresponding `use`; otherwise it is loaded lazily, as upstream
   does, since a loaded module's Composite table takes part in every file.
+  Writer.pl is no exception (upstream reaches it through AUTOLOAD only): a
+  table's `\&Image::ExifTool::WriteBinaryData` (CheckBinaryData, WriteTIFF)
+  is the AUTOLOAD stand-in in `lexiftool.lua` (`ExifTool.WriteBinaryData`),
+  an imported `Write`/`WriteValue`/`Tell` binds its stand-in
+  (`local Write = ExifTool.Write`), and any other call resolves the module
+  when it runs (`local function Writer() return require('lexiftool.Writer')
+  end` at the top, `Writer().IsOverwriting(et, nvHash)` in the sub).
+  Shift.pl, which upstream requires where a shift is checked or applied,
+  takes the same form (`Shift().ApplyShift(...)`), and a package hash that
+  upstream defines outside its module's file stays where upstream has it
+  (`%Image::ExifTool::JPEG::SOF` in ExifTool.pm is `ExifTool.JPEG.SOF` in
+  `lexiftool.lua`, which `JPEG.lua` carries under its own name).
 
 ## 2. Names and ordering
 
@@ -155,6 +168,15 @@ differently from Perl's:
   table key or array index the port computes itself). A division by zero
   of two numbers is caught where the conversion is called (`perl.pcall`),
   not at the operator.
+- **Numeric builtins.** Where the Perl line has `abs`, `int`, `sqrt`,
+  `exp`, `log`, `sin`, `cos` or `atan2`, the Lua line calls `perl.abs`,
+  `perl.int`, ... through file-scope aliases (`local abs, int = perl.abs,
+  perl.int`), never `math.abs`/`math.floor`/`math.sqrt`/...: Lua's math
+  functions raise on a UV object (§3b), do not numify a string the way
+  Perl does, and `math.floor` rounds where `int()` truncates. Upstream
+  has no `floor`/`ceil`/`fmod` (no POSIX math), so a `math.floor` in
+  ported code is either Perl's `int()` or a port artifact on a value the
+  port computes itself (a length, a repeat count).
 - **Character classes and case.** Perl's `\s`, `\w`, `[[:alpha:]]` and
   `lc`/`uc` on a byte string mean ASCII; Lua's pattern classes
   `%a %l %u %w %s %p %c %g` (and their negations) and
@@ -202,6 +224,14 @@ IV/UV and a double once it does not, `/` exact for an exact quotient, bit
 operations returning a UV again. `perl.num`/`perl.int` keep it,
 `perl.truthy` is true.
 
+The facade also produces UVs where Perl's own conversions do: string
+numification (`perl.num`, the string metatable's arithmetic, `sprintf`'s
+numeric conversions) reads a whole decimal integer from 2^63 to 2^64-1
+(`"18446744073709551615"`) as a UV, `perl.int` turns a double from 2^63 up
+to below 2^64 into one, and `perl.hex`/`perl.oct` and the numeric literals
+of `perl.eval` give one up to 0xFFFFFFFFFFFFFFFF. So a value that has been
+numified may be a UV object even where the call site's input was a string.
+
 Use `uv()` only where the true result is known to lie in 0..2^64-1 -- two
 unsigned 32-bit words, `~0`, a hex literal Perl reads as a UV
 (`uv(0xffffffff00000000)`), or a product of non-negative integers that
@@ -213,7 +243,9 @@ Limits of the UV object: `type()` is `'table'` (its `.ref` is `''`, so
 `v.ref == nil` or `v.ref == 'SCALAR'` tests do not take it for a
 reference, while a bare `type(v) == 'table'` test does and must be written
 the Perl way), `==` against a plain number is always false, and
-`tonumber`, `math.*` and a raw `string.format('%d')` do not accept it.
+`tonumber`, `math.*` and a raw `string.format('%d')` do not accept it
+(Perl's numeric builtins are the facade's `perl.abs`, `perl.int`,
+`perl.sqrt`, ..., see §3a, which do).
 
 ## 4. Objects
 
@@ -405,6 +437,24 @@ structure, comment placement and column alignment must not.
   original text (e.g. "... in the Xiaomi mess (an undefined $marker is == 0
   in Perl)") is the same idea inline and does not need one of the prefixes
   above either.
+- **Blocks that run in C.** Where a helper of `lexiftool.util`
+  (`src/lexiftool/util.c`) replaces a whole ported block -- a hot loop --
+  the block stays at the call as a comment: after a `(port: ...)` note
+  naming the helper, the former Lua lines, commented out at the code's
+  indentation (`-- ` before each line). They are the exact semantics the C
+  code reproduces (Perl truth, `==` for `eq`, the calls it makes) and stay
+  line-comparable with the Perl original like any ported code;
+  `src/test/test_util_write.lua`, `test_util_read.lua`,
+  `test_util_pdf.lua` and `test_util_maker.lua` run them against the
+  helper. Where the helper takes
+  only part of a loop body and hands the rest back (ExtractObject's
+  dictionary loop), the comment holds the lines it replaces and the lines
+  after the call stay live. A Lua
+  fallback stays live code only where it takes calls the C path
+  deliberately does not (the `Get16u` closures hand an out-of-range offset
+  to the upstream line; ApplyFixup's loop goes on from the pointer
+  `fixupShift` stops at). No Lua loop is kept for a case that does not
+  occur: dead code hides bugs and misleads the reader.
 - **Section dividers.** A bare separator line of one repeated punctuation
   character (`-` or `=`, upstream's own two spellings for a sub-header
   rule) may introduce a section with no upstream counterpart at all,

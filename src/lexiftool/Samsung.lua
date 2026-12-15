@@ -43,7 +43,8 @@
 local ExifTool = require('lexiftool')
 local valueCondition = ExifTool.valueCondition
 local startBase = ExifTool.startBase
-local Writer = require('lexiftool.Writer')
+-- (Writer.pl's routines, loaded on first use like upstream's AUTOLOAD)
+local function Writer() return require('lexiftool.Writer') end
 local perl = require('lexiftool.perl')
 local carray = require('carray')
 local RandomAccess = require('lexiftool.RandomAccess')
@@ -104,7 +105,7 @@ local formatMinMax = {
 Samsung.Main = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = false, -- predeclaration: Writer.CheckBinaryData (set below)
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FORMAT = 'int32u',
     FIRST_ENTRY = 0,
@@ -743,8 +744,8 @@ Samsung.Type2 = {
 -- orientation information (ref 6)
 Samsung.OrientationInfo = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = false, -- predeclaration: Writer.WriteBinaryData (set below)
-    CHECK_PROC = false, -- predeclaration: Writer.CheckBinaryData (set below)
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FORMAT = 'rational64s',
     FIRST_ENTRY = 0,
@@ -768,8 +769,8 @@ Samsung.OrientationInfo = {
 -- Picture Wizard information (ref 1)
 Samsung.PictureWizard = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = false, -- predeclaration: Writer.WriteBinaryData (set below)
-    CHECK_PROC = false, -- predeclaration: Writer.CheckBinaryData (set below)
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FORMAT = 'int16u',
     FIRST_ENTRY = 0,
@@ -1964,7 +1965,7 @@ function Samsung.ProcessSamsung(et, dirInfo)
                 if perlTruthy(offsetPos) and perlTruthy(audioNOff) then
                     buff = carray.new('char'):append(buff) -- (Set32u writes into $buff)
                     -- initialize the audio file start/end position in the QDIO block
-                    local newPos = Writer.Tell(outfile) + dirPos - audioNOff - dataPos
+                    local newPos = Writer().Tell(outfile) + dirPos - audioNOff - dataPos
                     Set32u(newPos, buff, length(buff) - offsetPos)
                     Set32u(newPos + audioSize, buff, length(buff) - offsetPos + 4)
                     -- add a fixup so the calling routine can apply further shifts if necessary
@@ -1975,7 +1976,7 @@ function Samsung.ProcessSamsung(et, dirInfo)
                     fixup:AddFixup(length(buff) - offsetPos + 4)
                 end
                 if perlTruthy(verbose) then et:VPrint(0, '  Writing Samsung trailer (' .. dirLen .. " bytes)\n") end
-                if not Writer.Write(dirInfo.OutFile, buff) then return -1 end
+                if not Writer().Write(dirInfo.OutFile, buff) then return -1 end
                 return 1
             end
             return 1
@@ -1994,7 +1995,7 @@ end
 function Samsung.WriteSTMN(et, dirInfo, tagTablePtr)
     -- create a Fixup for the PreviewImage
     dirInfo.Fixup = require('lexiftool.Fixup'):new()
-    local val = Writer.WriteBinaryData(et, dirInfo, tagTablePtr)
+    local val = Writer().WriteBinaryData(et, dirInfo, tagTablePtr)
     -- force PreviewImage into the trailer even if it fits in EXIF segment
     if et.PREVIEW_INFO then et.PREVIEW_INFO.IsTrailer = 1 end
     return val
@@ -2012,12 +2013,7 @@ Samsung.SingleShotMeta.PROCESS_PROC = Samsung.ProcessSamsungMeta
 -- (see the note there) -- an eager require changes Composite build order for
 -- every file.
 Samsung.Main.WRITE_PROC = Samsung.WriteSTMN
-Samsung.Main.CHECK_PROC = Writer.CheckBinaryData
 Samsung.Type2.WRITE_PROC = function(...) return require('lexiftool.WriteExif').WriteExif(...) end
 Samsung.Type2.CHECK_PROC = function(...) return require('lexiftool.WriteExif').CheckExif(...) end
-for _, t in ipairs({ Samsung.OrientationInfo, Samsung.PictureWizard }) do
-    t.WRITE_PROC = Writer.WriteBinaryData
-    t.CHECK_PROC = Writer.CheckBinaryData
-end
 
 return Samsung

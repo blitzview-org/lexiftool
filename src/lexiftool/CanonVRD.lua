@@ -33,7 +33,7 @@
 --                 buffer in place" shortcut included); when reading, the
 --                 data stays a string, which ProcessBinaryData takes.
 --                 ProcessEditData and WrapDR4 edit a copy as a string and
---                 splice a new one (spliceSub).  Write() is Writer.Write; a
+--                 splice a new one (spliceSub).  Write() is ExifTool.Write; a
 --                 scalar ref is the box `{ value = <carray> }`.
 --               - An undefined `Size` in the Edit tables is left out (nil),
 --                 which ProcessEditData reads as Perl's `not defined`.
@@ -57,7 +57,8 @@ local str = perl.str
 local hex = perl.hex
 local log = perl.log
 local ExifTool = require('lexiftool')
-local Writer = require('lexiftool.Writer')
+-- (Writer.pl's routines, loaded on first use like upstream's AUTOLOAD)
+local function Writer() return require('lexiftool.Writer') end
 local carray = require('carray')
 local RandomAccess = require('lexiftool.RandomAccess')
 local Canon = require('lexiftool.Canon')
@@ -70,11 +71,12 @@ local GetTagTable = ExifTool.GetTagTable
 local AddTagToTable = ExifTool.AddTagToTable
 local tr, at = perl.tr, perl.at
 local print, printf = perl.print, perl.printf
+local abs, exp = perl.abs, perl.exp
 
 local CanonVRD = {}
 
-local Write = Writer.Write
-local WriteValue = Writer.WriteValue
+local Write = ExifTool.Write
+local WriteValue = ExifTool.WriteValue
 
 -- Lua strings are immutable, so upstream's in-place `substr($$dataPt, $off,
 -- $len) = $new` becomes a splice returning the new string (0-based offset).
@@ -278,8 +280,8 @@ CanonVRD.IHL = {
 -- VRD version 1 tags (ref PH)
 CanonVRD.Ver1 = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     PERMANENT = 1, -- (can't add/delete these individually)
     FIRST_ENTRY = 0,
@@ -577,8 +579,8 @@ CanonVRD.StampTool = {
 -- VRD version 2 and 3 tags (ref PH)
 CanonVRD.Ver2 = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     PERMANENT = 1, -- (can't add/delete these individually)
     FIRST_ENTRY = 0,
@@ -1067,8 +1069,8 @@ CanonVRD.Ver2 = {
 -- DLO tags (ref PH)
 CanonVRD.DLOInfo = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FIRST_ENTRY = 1,
     FORMAT = 'int16s',
@@ -1388,8 +1390,8 @@ CanonVRD.DR4 = {
 -- Version 4 header information (ref PH)
 CanonVRD.DR4Header = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FIRST_ENTRY = 0,
     FORMAT = 'int32u',
@@ -1413,8 +1415,8 @@ CanonVRD.DR4Header = {
 -- Version 4 RGB tone curve information (ref PH)
 CanonVRD.ToneCurve = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FIRST_ENTRY = 0,
     FORMAT = 'int32u',
@@ -1466,8 +1468,8 @@ CanonVRD.ToneCurve = {
 -- Version 4 gamma curve information (ref PH)
 CanonVRD.GammaInfo = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FIRST_ENTRY = 0,
     FORMAT = 'double',
@@ -1488,9 +1490,9 @@ CanonVRD.GammaInfo = {
         ValueConv = function(_self, val)
             if val <= 0 then return 0 end
             val = log(val / 4.6875) / log(2) + 1
-            if math.abs(val) > 1e-10 then return val end return 0
+            if abs(val) > 1e-10 then return val end return 0
         end,
-        ValueConvInv = function(_self, val) if truthy(val) then return math.exp((val - 1) * log(2)) * 4.6876 end return 0 end,
+        ValueConvInv = function(_self, val) if truthy(val) then return exp((val - 1) * log(2)) * 4.6876 end return 0 end,
         PrintConv = function(_self, val) return sprintf('%+.3f', val) end,
         PrintConvInv = function(_self, val) return val end,
     },
@@ -1499,9 +1501,9 @@ CanonVRD.GammaInfo = {
         ValueConv = function(_self, val)
             if val <= 0 then return val end
             val = log(val / 4.6875) / log(2) - 11.77109325169954
-            if math.abs(val) > 1e-10 then return val end return 0
+            if abs(val) > 1e-10 then return val end return 0
         end,
-        ValueConvInv = function(_self, val) if truthy(val) then return math.exp((val + 11.77109325169954) * log(2)) * 4.6875 end return 0 end,
+        ValueConvInv = function(_self, val) if truthy(val) then return exp((val + 11.77109325169954) * log(2)) * 4.6875 end return 0 end,
         PrintConv = function(_self, val) return sprintf('%+.3f', val) end,
         PrintConvInv = function(_self, val) return val end,
     },
@@ -1510,9 +1512,9 @@ CanonVRD.GammaInfo = {
         ValueConv = function(_self, val)
             if val <= 0 then return val end
             val = log(val / 4.6875) / log(2) - 8
-            if math.abs(val) > 1e-10 then return val end return 0
+            if abs(val) > 1e-10 then return val end return 0
         end,
-        ValueConvInv = function(_self, val) if truthy(val) then return math.exp((val + 8) * log(2)) * 4.6876 end return 0 end,
+        ValueConvInv = function(_self, val) if truthy(val) then return exp((val + 8) * log(2)) * 4.6876 end return 0 end,
         PrintConv = function(_self, val) return sprintf('%+.3f', val) end,
         PrintConvInv = function(_self, val) return val end,
     },
@@ -1522,8 +1524,8 @@ CanonVRD.GammaInfo = {
 -- Version 4 crop information (ref PH)
 CanonVRD.CropInfo = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FIRST_ENTRY = 0,
     FORMAT = 'int32s',
@@ -1717,7 +1719,7 @@ function CanonVRD.ProcessEditData(et, dirInfo, tagTablePtr)
                     if outfile then
                         -- rewrite this section of the VRD edit information
                         if truthy(verbose) then et:VPrint(0, '  Rewriting Canon ' .. subName .. '\n') end
-                        local newVal = Writer.WriteDirectory(et, subdirInfo, subTable)
+                        local newVal = Writer().WriteDirectory(et, subdirInfo, subTable)
                         if type(newVal) == 'string' and #newVal > 0 then
                             local sizeDiff = #newVal - subLen
                             dataPt = spliceSub(dataPt, pos + subStart, subLen, newVal)
@@ -1908,7 +1910,7 @@ function CanonVRD.ProcessDR4(et, dirInfo, tagTablePtr)
         }
         local hdrTable = GetTagTable('lexiftool.CanonVRD.DR4Header')
         if outfile then
-            local hdr = Writer.WriteDirectory(et, hdrInfo, hdrTable)
+            local hdr = Writer().WriteDirectory(et, hdrInfo, hdrTable)
             if truthy(hdr) and length(hdr) == 32 then substr(dataPt, pos, 32, hdr) end
         else
             et:VerboseDir('DR4Header', nil, 32)
@@ -1925,7 +1927,7 @@ function CanonVRD.ProcessDR4(et, dirInfo, tagTablePtr)
     end
 
     if outfile then
-        newTags = Writer.GetNewTagInfoHash(et, tagTablePtr)
+        newTags = Writer().GetNewTagInfoHash(et, tagTablePtr)
     else
         et:VerboseDir('DR4', numEntries, dirLen)
     end
@@ -1950,7 +1952,7 @@ function CanonVRD.ProcessDR4(et, dirInfo, tagTablePtr)
         elseif format == 'double' and len == 8 then
             -- avoid teeny weeny values
             val = ReadValue(dataPt, off, format, nil, len)
-            if math.abs(val) < 1e-100 then val = 0 end
+            if abs(val) < 1e-100 then val = 0 end
         end
         if outfile then
             -- write (binary data) subdirectory if it exists
@@ -1964,7 +1966,7 @@ function CanonVRD.ProcessDR4(et, dirInfo, tagTablePtr)
                 }
                 local subTablePtr = GetTagTable(tagInfo.SubDirectory.TagTable)
                 local saveChanged = et.CHANGED
-                local dat = Writer.WriteDirectory(et, subdirInfo, subTablePtr)
+                local dat = Writer().WriteDirectory(et, subdirInfo, subTablePtr)
                 if dat ~= nil and length(dat) == len then
                     substr(dataPt, off, len, dat)
                 else
@@ -1985,7 +1987,7 @@ function CanonVRD.ProcessDR4(et, dirInfo, tagTablePtr)
                     if val == nil then val = ReadValue(dataPt, off, format, nil, len) end
                     do
                         local newVal, nvHash = et:GetNewValue(tagInfo)
-                        if truthy(Writer.IsOverwriting(et, nvHash, val)) and newVal ~= nil then
+                        if truthy(Writer().IsOverwriting(et, nvHash, val)) and newVal ~= nil then
                             local count = int(len / ExifTool.FormatSize(format))
                             local rtnVal = WriteValue(newVal, format, count, dataPt, off)
                             if rtnVal ~= nil then
@@ -2036,7 +2038,7 @@ function CanonVRD.ProcessVRD(et, dirInfo)
     local num, buff = raf:Read(0x1c) -- luacheck: ignore 431 (upstream's $num)
 
     -- initialize write directories if necessary
-    if outfile then Writer.InitWriteDirs(et, vrdMap, 'XMP') end
+    if outfile then Writer().InitWriteDirs(et, vrdMap, 'XMP') end
 
     if num == 0 and outfile then
         -- create new VRD file from scratch
@@ -2080,7 +2082,7 @@ function CanonVRD.WriteCanonVRD(et, _dirInfo, _tagTablePtr)
     if et == nil then return 1 end -- allow dummy access
     local val, nvHash = et:GetNewValue('CanonVRD')
     if val == nil then val = '' end
-    if not ExifTool.perlTruthy(Writer.IsOverwriting(et, nvHash, val)) then return nil end
+    if not ExifTool.perlTruthy(Writer().IsOverwriting(et, nvHash, val)) then return nil end
     et.CHANGED = (et.CHANGED or 0) + 1
     return val
 end
@@ -2093,7 +2095,7 @@ function CanonVRD.WriteCanonDR4(et, dirInfo, tagTablePtr)
     if not et then return 1 end    -- allow dummy access
     local val, nvHash = et:GetNewValue('CanonDR4')
     if val ~= nil then
-        if not truthy(Writer.IsOverwriting(et, nvHash, val)) then return nil end
+        if not truthy(Writer().IsOverwriting(et, nvHash, val)) then return nil end
         et:VPrint(0, '  Writing CanonDR4 as a block\n')
         et.CHANGED = (et.CHANGED or 0) + 1
         return CanonVRD.WrapDR4(val)
@@ -2314,7 +2316,7 @@ function CanonVRD.ProcessCanonVRD(et, dirInfo, tagTablePtr) -- luacheck: ignore 
                     if dat == nil then dat = '' end
                     et.CHANGED = (et.CHANGED or 0) + 1
                 else
-                    dat = Writer.WriteDirectory(et, subdirInfo, subTablePtr)
+                    dat = Writer().WriteDirectory(et, subdirInfo, subTablePtr)
                 end
                 -- update data with new directory
                 if dat ~= nil then
@@ -2349,7 +2351,7 @@ function CanonVRD.ProcessCanonVRD(et, dirInfo, tagTablePtr) -- luacheck: ignore 
         -- create XMP block if necessary (CRW/VRD files only)
         if truthy(et.ADD_DIRS.CanonVRD) and not didDir.XMP then
             local subTablePtr = GetTagTable('lexiftool.XMP.Main')
-            local dat = Writer.WriteDirectory(et, { Parent = 'CanonVRD' }, subTablePtr)
+            local dat = Writer().WriteDirectory(et, { Parent = 'CanonVRD' }, subTablePtr)
             if truthy(dat) then
                 local blockLen = length(dat) -- luacheck: ignore 211 421
                 substr(dataPt, -0x40, 0, Set32u(0xffff00f6) .. Set32u(length(dat)) .. dat)

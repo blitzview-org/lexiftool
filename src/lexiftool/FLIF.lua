@@ -32,8 +32,9 @@ local push = require('lexiftool.perl').push
 local shift = require('lexiftool.perl').shift
 local str = require('lexiftool.perl').str
 local GetTagTable = ExifTool.GetTagTable
-local Writer = require('lexiftool.Writer')
-local Write = Writer.Write
+-- (Writer.pl's routines, loaded on first use like upstream's AUTOLOAD)
+local function Writer() return require('lexiftool.Writer') end
+local Write = ExifTool.Write
 
 local FLIF = {}
 
@@ -112,10 +113,7 @@ FLIF.Main = {
         SubDirectory = {
             TagTable = 'lexiftool.Exif.Main',
             ProcessProc = ExifTool.ProcessTIFF,
-            -- (upstream's Image::ExifTool::WriteTIFF is the *directory*
-            --  writer; this port has it as Writer.WriteTIFF, because
-            --  ExifTool.WriteTIFF is already the file-wide TIFF writer here)
-            WriteProc = Writer.WriteTIFF,
+            WriteProc = ExifTool.WriteTIFF,
             Start = 6, -- (skip "Exif\0\0" header)
             Header = "Exif\0\0",
         },
@@ -222,7 +220,7 @@ function FLIF.WriteFLIF(et, dirInfo)
     local outfile = dirInfo.OutFile
     if not Write(outfile, buff) then return -1 end
 
-    Writer.InitWriteDirs(et, flifMap)
+    Writer().InitWriteDirs(et, flifMap)
     local tagTablePtr = GetTagTable('lexiftool.FLIF.Main')
 
     -- loop through the FLIF chunks
@@ -280,7 +278,7 @@ function FLIF.WriteFLIF(et, dirInfo)
                     ReadOnly = 1,       -- (used only by WriteXMP)
                 }
                 local subTable = GetTagTable(subdir.TagTable)
-                inflated = Writer.WriteDirectory(et, subdirInfo, subTable, subdir.WriteProc)
+                inflated = Writer().WriteDirectory(et, subdirInfo, subTable, subdir.WriteProc)
                 if inflated ~= nil then
                     if length(inflated) == 0 then goto continue end -- (delete directory if length is zero)
                     if subdir.Header then inflated = subdir.Header .. inflated end -- (add back header if necessary)
@@ -293,7 +291,7 @@ function FLIF.WriteFLIF(et, dirInfo)
             if not Write(outfile, tag, FLIF.SetVarInt(length(buff)), buff) then return -1 end
         elseif soi == nil then
             if not Write(outfile, tag, FLIF.SetVarInt(perlNum(size))) then return -1 end
-            if Writer.CopyBlock(raf, outfile, perlNum(size)) ~= 1 then return -1 end -- copy the data
+            if Writer().CopyBlock(raf, outfile, perlNum(size)) ~= 1 then return -1 end -- copy the data
         end
         ::continue::
     end

@@ -62,6 +62,7 @@ local uc = perl.uc
 local truthy, num, int, hex, log = perl.truthy, perl.num, perl.int, perl.hex, perl.log
 local split, join, subst, isMatch = perl.split, perl.join, perl.subst, perl.isMatch
 local hget, pack, unpack, at = perl.hget, perl.pack, perl.unpack, perl.at
+local abs, sqrt = perl.abs, perl.sqrt
 
 local Olympus = {}
 
@@ -943,7 +944,7 @@ Olympus.Main = {
         Name = 'ShutterSpeedValue',
         Writable = 'rational64s',
         Priority = 0,
-        ValueConv = function(_self, val) return math.abs(perl.num(val, 'abs')) < 100 and 2 ^ (-val) or 0 end,
+        ValueConv = function(_self, val) return abs(val) < 100 and 2 ^ (-val) or 0 end,
         ValueConvInv = function(_self, val) return val > 0 and -perl.log(val) / perl.log(2) or -100 end,
         PrintConv = function(_self, val) return Exif.PrintExposureTime(val) end,
         PrintConvInv = function(_self, val) return Exif.ConvertFraction(val) end,
@@ -1710,7 +1711,7 @@ Olympus.Equipment = {
     [0x205] = { -- #11
         Name = 'MaxApertureAtMinFocal',
         Writable = 'int16u',
-        ValueConv = function(_self, val) return truthy(val) and math.sqrt(2) ^ (val / 256) or 0 end,
+        ValueConv = function(_self, val) return truthy(val) and sqrt(2) ^ (val / 256) or 0 end,
         ValueConvInv = function(_self, val) return val > 0 and int(512 * log(val) / log(2) + 0.5) or 0 end,
         PrintConv = function(_self, val) return sprintf('%.1f', val) end,
         PrintConvInv = function(_self, val) return val end,
@@ -1718,7 +1719,7 @@ Olympus.Equipment = {
     [0x206] = { -- #5
         Name = 'MaxApertureAtMaxFocal',
         Writable = 'int16u',
-        ValueConv = function(_self, val) return truthy(val) and math.sqrt(2) ^ (val / 256) or 0 end,
+        ValueConv = function(_self, val) return truthy(val) and sqrt(2) ^ (val / 256) or 0 end,
         ValueConvInv = function(_self, val) return val > 0 and int(512 * log(val) / log(2) + 0.5) or 0 end,
         PrintConv = function(_self, val) return sprintf('%.1f', val) end,
         PrintConvInv = function(_self, val) return val end,
@@ -1728,7 +1729,7 @@ Olympus.Equipment = {
     [0x20a] = { -- #9
         Name = 'MaxAperture', -- (at current focal length)
         Writable = 'int16u',
-        ValueConv = function(_self, val) return truthy(val) and math.sqrt(2) ^ (val / 256) or 0 end,
+        ValueConv = function(_self, val) return truthy(val) and sqrt(2) ^ (val / 256) or 0 end,
         ValueConvInv = function(_self, val) return val > 0 and int(512 * log(val) / log(2) + 0.5) or 0 end,
         PrintConv = function(_self, val) return sprintf('%.1f', val) end,
         PrintConvInv = function(_self, val) return val end,
@@ -2849,8 +2850,8 @@ Olympus.CameraSettings = {
 -- ref 25
 Olympus.AFTargetInfo = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = function(...) return require('lexiftool.Writer').WriteBinaryData(...) end,
-    CHECK_PROC = function(...) return require('lexiftool.Writer').CheckBinaryData(...) end,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
     FIRST_ENTRY = 0,
     FORMAT = 'int16u',
@@ -2871,8 +2872,8 @@ Olympus.AFTargetInfo = {
 -- ref 25
 Olympus.SubjectDetectInfo = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = function(...) return require('lexiftool.Writer').WriteBinaryData(...) end,
-    CHECK_PROC = function(...) return require('lexiftool.Writer').CheckBinaryData(...) end,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
     FIRST_ENTRY = 0,
     FORMAT = 'int16u',

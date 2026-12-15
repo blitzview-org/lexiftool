@@ -97,7 +97,7 @@
 --                 `eval` does, over $val{N}, $size and int() (evalCount).
 --               - The Composite tags carry their "Canon-" TagID
 --                 (AddCompositeTags); WriteAlso code strings are functions.
---               - CHECK_PROC => CheckBinaryData is Writer.CheckBinaryData
+--               - CHECK_PROC => CheckBinaryData is ExifTool.CheckBinaryData
 --                 (in `binaryDataAttrs`).
 --               - String WRITE_PROC/WriteProc names
 --                 ('Image::ExifTool::QuickTime::WriteQuickTime',
@@ -111,7 +111,8 @@
 local ExifTool = require('lexiftool')
 local valueCondition = ExifTool.valueCondition
 local Exif = require('lexiftool.Exif')
-local Writer = require('lexiftool.Writer')
+-- (Writer.pl's routines, loaded on first use like upstream's AUTOLOAD)
+local function Writer() return require('lexiftool.Writer') end
 local perl = require('lexiftool.perl')
 local substr = perl.substr
 local sprintf = perl.sprintf
@@ -136,6 +137,7 @@ local ord = perl.ord
 local at = perl.at
 local hex = perl.hex
 local log = perl.log
+local abs, exp, sqrt = perl.abs, perl.exp, perl.sqrt
 local Get16u = ExifTool.Get16u
 local Get16s = ExifTool.Get16s
 local Get32u = ExifTool.Get32u
@@ -155,7 +157,6 @@ local GetUnixTime = ExifTool.GetUnixTime
 local ConvertDuration = ExifTool.ConvertDuration
 local ConvertBitrate = ExifTool.ConvertBitrate
 local TimeZoneString = ExifTool.TimeZoneString
-local ReverseLookup = Writer.ReverseLookup
 
 local Canon = {}
 
@@ -1311,8 +1312,8 @@ local focusDistanceByteSwap = spread {
 local binaryDataAttrs = function(t)
     for k, v in pairs {
         PROCESS_PROC = ExifTool.ProcessBinaryData,
-        WRITE_PROC = Writer.WriteBinaryData,
-        CHECK_PROC = Writer.CheckBinaryData,
+        WRITE_PROC = ExifTool.WriteBinaryData,
+        CHECK_PROC = ExifTool.CheckBinaryData,
         WRITABLE = 1,
     } do t[k] = v end
     return t
@@ -2754,7 +2755,7 @@ Canon.CameraSettings = binaryDataAttrs {
     [26] = { -- #9
         Name = 'MaxAperture',
         RawConv = function(_self, val) if val > 0 then return val end return nil end,
-        ValueConv = function(_self, val) return math.exp(Canon.CanonEv(val) * log(2) / 2) end,
+        ValueConv = function(_self, val) return exp(Canon.CanonEv(val) * log(2) / 2) end,
         ValueConvInv = function(_self, val) return Canon.CanonEvInv(log(val) * 2 / log(2)) end,
         PrintConv = function(_self, val) return sprintf('%.2g', val) end,
         PrintConvInv = function(_self, val) return val end,
@@ -2762,7 +2763,7 @@ Canon.CameraSettings = binaryDataAttrs {
     [27] = { -- #PH
         Name = 'MinAperture',
         RawConv = function(_self, val) if val > 0 then return val end return nil end,
-        ValueConv = function(_self, val) return math.exp(Canon.CanonEv(val) * log(2) / 2) end,
+        ValueConv = function(_self, val) return exp(Canon.CanonEv(val) * log(2) / 2) end,
         ValueConvInv = function(_self, val) return Canon.CanonEvInv(log(val) * 2 / log(2)) end,
         PrintConv = function(_self, val) return sprintf('%.2g', val) end,
         PrintConvInv = function(_self, val) return val end,
@@ -3002,7 +3003,7 @@ Canon.ShotInfo = binaryDataAttrs {
     [1] = { -- #PH
         Name = 'AutoISO',
         Notes = 'actual ISO used = BaseISO * AutoISO / 100',
-        ValueConv = function(_self, val) return math.exp(val / 32 * log(2)) * 100 end,
+        ValueConv = function(_self, val) return exp(val / 32 * log(2)) * 100 end,
         ValueConvInv = function(_self, val) return 32 * log(val / 100) / log(2) end,
         PrintConv = function(_self, val) return sprintf('%.0f', val) end,
         PrintConvInv = function(_self, val) return val end,
@@ -3011,7 +3012,7 @@ Canon.ShotInfo = binaryDataAttrs {
         Name = 'BaseISO',
         Priority = 0,
         RawConv = function(_self, val) if truthy(val) then return val end return nil end,
-        ValueConv = function(_self, val) return math.exp(val / 32 * log(2)) * 100 / 32 end,
+        ValueConv = function(_self, val) return exp(val / 32 * log(2)) * 100 / 32 end,
         ValueConvInv = function(_self, val) return 32 * log(val * 32 / 100) / log(2) end,
         PrintConv = function(_self, val) return sprintf('%.0f', val) end,
         PrintConvInv = function(_self, val) return val end,
@@ -3033,7 +3034,7 @@ Canon.ShotInfo = binaryDataAttrs {
     [4] = { -- #2, 9
         Name = 'TargetAperture',
         RawConv = function(_self, val) if val > 0 then return val end return nil end,
-        ValueConv = function(_self, val) return math.exp(Canon.CanonEv(val) * log(2) / 2) end,
+        ValueConv = function(_self, val) return exp(Canon.CanonEv(val) * log(2) / 2) end,
         ValueConvInv = function(_self, val) return Canon.CanonEvInv(log(val) * 2 / log(2)) end,
         PrintConv = function(_self, val) return sprintf('%.2g', val) end,
         PrintConvInv = function(_self, val) return val end,
@@ -3043,7 +3044,7 @@ Canon.ShotInfo = binaryDataAttrs {
         -- ignore obviously bad values (also, -32768 may be used for n/a)
         -- (note that a few models always write 0: DC211, and video models)
         RawConv = function(self, val) if val > -1000 and (truthy(val) or isMatch(self.Model, [[(EOS|PowerShot|IXUS|IXY)]])) then return val end return nil end,
-        ValueConv = function(_self, val) return math.exp(-Canon.CanonEv(val) * log(2)) end,
+        ValueConv = function(_self, val) return exp(-Canon.CanonEv(val) * log(2)) end,
         ValueConvInv = function(_self, val) return Canon.CanonEvInv(-log(val) / log(2)) end,
         PrintConv = function(_self, val) return Exif.PrintExposureTime(val) end,
         PrintConvInv = function(_self, val) return Exif.ConvertFraction(val) end,
@@ -3182,7 +3183,7 @@ Canon.ShotInfo = binaryDataAttrs {
         Priority = 0,
         RawConv = function(_self, val) if truthy(val) then return val end return nil end,
         -- approximate big translation table by simple calculation - PH
-        ValueConv = function(_self, val) return math.exp(Canon.CanonEv(val) * log(2) / 2) end,
+        ValueConv = function(_self, val) return exp(Canon.CanonEv(val) * log(2) / 2) end,
         ValueConvInv = function(_self, val) return Canon.CanonEvInv(log(val) * 2 / log(2)) end,
         PrintConv = function(_self, val) return sprintf('%.2g', val) end,
         PrintConvInv = function(_self, val) return val end,
@@ -3199,7 +3200,7 @@ Canon.ShotInfo = binaryDataAttrs {
             -- is valid in a CRW image (=1s, D60 sample)
             RawConv = function(self, val) if truthy(val) or self.FILE_TYPE == 'CRW' then return val end return nil end,
             -- approximate big translation table by simple calculation - PH
-            ValueConv = function(_self, val) return math.exp(-Canon.CanonEv(val) * log(2)) * 1000 / 32 end,
+            ValueConv = function(_self, val) return exp(-Canon.CanonEv(val) * log(2)) * 1000 / 32 end,
             ValueConvInv = function(_self, val) return Canon.CanonEvInv(-log(val * 32 / 1000) / log(2)) end,
             PrintConv = function(_self, val) return Exif.PrintExposureTime(val) end,
             PrintConvInv = function(_self, val) return Exif.ConvertFraction(val) end,
@@ -3212,7 +3213,7 @@ Canon.ShotInfo = binaryDataAttrs {
             -- is valid in a CRW image (=1s, D60 sample)
             RawConv = function(self, val) if truthy(val) or self.FILE_TYPE == 'CRW' then return val end return nil end,
             -- approximate big translation table by simple calculation - PH
-            ValueConv = function(_self, val) return math.exp(-Canon.CanonEv(val) * log(2)) end,
+            ValueConv = function(_self, val) return exp(-Canon.CanonEv(val) * log(2)) end,
             ValueConvInv = function(_self, val) return Canon.CanonEvInv(-log(val) / log(2)) end,
             PrintConv = function(_self, val) return Exif.PrintExposureTime(val) end,
             PrintConvInv = function(_self, val) return Exif.ConvertFraction(val) end,
@@ -3310,7 +3311,7 @@ local ciFNumber = spread {
     Format = 'int8u',
     Groups = { [2] = 'Image' },
     RawConv = function(_self, val) if truthy(val) then return val end return nil end,
-    ValueConv = function(_self, val) return math.exp((val - 8) / 16 * log(2)) end,
+    ValueConv = function(_self, val) return exp((val - 8) / 16 * log(2)) end,
     ValueConvInv = function(_self, val) return log(val) * 16 / log(2) + 8 end,
     PrintConv = function(_self, val) return sprintf('%.2g', val) end,
     PrintConvInv = function(_self, val) return val end,
@@ -3320,7 +3321,7 @@ local ciExposureTime = spread {
     Format = 'int8u',
     Groups = { [2] = 'Image' },
     RawConv = function(_self, val) if truthy(val) then return val end return nil end,
-    ValueConv = function(_self, val) return math.exp(4 * log(2) * (1 - Canon.CanonEv(val - 24))) end,
+    ValueConv = function(_self, val) return exp(4 * log(2) * (1 - Canon.CanonEv(val - 24))) end,
     ValueConvInv = function(_self, val) return Canon.CanonEvInv(1 - log(val) / (4 * log(2))) + 24 end,
     PrintConv = function(_self, val) return Exif.PrintExposureTime(val) end,
     PrintConvInv = function(_self, val) return Exif.ConvertFraction(val) end,
@@ -3329,7 +3330,7 @@ local ciISO = spread {
     Name = 'ISO',
     Format = 'int8u',
     Groups = { [2] = 'Image' },
-    ValueConv = function(_self, val) return 100 * math.exp((val / 8 - 9) * log(2)) end,
+    ValueConv = function(_self, val) return 100 * exp((val / 8 - 9) * log(2)) end,
     ValueConvInv = function(_self, val) return (log(val / 100) / log(2) + 9) * 8 end,
     PrintConv = function(_self, val) return sprintf('%.0f', val) end,
     PrintConvInv = function(_self, val) return val end,
@@ -3347,7 +3348,7 @@ local ciMacroMagnification = spread {
     Notes = 'currently decoded only for the MP-E 65mm f/2.8 1-5x Macro Photo',
     Condition = function(self) return truthy(self.LensType) and num(self.LensType) == 124 end,
     -- 75=1x, 44=5x, log relationship
-    ValueConv = function(_self, val) return math.exp((75 - val) * log(2) * 3 / 40) end,
+    ValueConv = function(_self, val) return exp((75 - val) * log(2) * 3 / 40) end,
     ValueConvInv = function(_self, val) if val > 0 then return 75 - log(val) / log(2) * 40 / 3 end return nil end,
     PrintConv = function(_self, val) return sprintf('%.1fx', val) end,
     PrintConvInv = function(_self, val) val = subst(val, [[\s*x]], '') return val end,
@@ -6664,7 +6665,7 @@ Canon.CameraInfoPowerShot = binaryDataAttrs {
     [0x00] = {
         Name = 'ISO',
         Groups = { [2] = 'Image' },
-        ValueConv = function(_self, val) return 100 * math.exp(((val - 411) / 96) * log(2)) end,
+        ValueConv = function(_self, val) return 100 * exp(((val - 411) / 96) * log(2)) end,
         ValueConvInv = function(_self, val) return log(val / 100) / log(2) * 96 + 411 end,
         PrintConv = function(_self, val) return sprintf('%.0f', val) end,
         PrintConvInv = function(_self, val) return val end,
@@ -6672,7 +6673,7 @@ Canon.CameraInfoPowerShot = binaryDataAttrs {
     [0x05] = {
         Name = 'FNumber',
         Groups = { [2] = 'Image' },
-        ValueConv = function(_self, val) return math.exp(val / 192 * log(2)) end,
+        ValueConv = function(_self, val) return exp(val / 192 * log(2)) end,
         ValueConvInv = function(_self, val) return log(val) * 192 / log(2) end,
         PrintConv = function(_self, val) return sprintf('%.2g', val) end,
         PrintConvInv = function(_self, val) return val end,
@@ -6680,7 +6681,7 @@ Canon.CameraInfoPowerShot = binaryDataAttrs {
     [0x06] = {
         Name = 'ExposureTime',
         Groups = { [2] = 'Image' },
-        ValueConv = function(_self, val) return math.exp(-val / 96 * log(2)) end,
+        ValueConv = function(_self, val) return exp(-val / 96 * log(2)) end,
         ValueConvInv = function(_self, val) return -log(val) * 96 / log(2) end,
         PrintConv = function(_self, val) return Exif.PrintExposureTime(val) end,
         PrintConvInv = function(_self, val) return Exif.ConvertFraction(val) end,
@@ -6725,7 +6726,7 @@ Canon.CameraInfoPowerShot2 = binaryDataAttrs {
     [0x01] = {
         Name = 'ISO',
         Groups = { [2] = 'Image' },
-        ValueConv = function(_self, val) return 100 * math.exp(((val - 411) / 96) * log(2)) end,
+        ValueConv = function(_self, val) return 100 * exp(((val - 411) / 96) * log(2)) end,
         ValueConvInv = function(_self, val) return log(val / 100) / log(2) * 96 + 411 end,
         PrintConv = function(_self, val) return sprintf('%.0f', val) end,
         PrintConvInv = function(_self, val) return val end,
@@ -6733,7 +6734,7 @@ Canon.CameraInfoPowerShot2 = binaryDataAttrs {
     [0x06] = {
         Name = 'FNumber',
         Groups = { [2] = 'Image' },
-        ValueConv = function(_self, val) return math.exp(val / 192 * log(2)) end,
+        ValueConv = function(_self, val) return exp(val / 192 * log(2)) end,
         ValueConvInv = function(_self, val) return log(val) * 192 / log(2) end,
         PrintConv = function(_self, val) return sprintf('%.2g', val) end,
         PrintConvInv = function(_self, val) return val end,
@@ -6741,7 +6742,7 @@ Canon.CameraInfoPowerShot2 = binaryDataAttrs {
     [0x07] = {
         Name = 'ExposureTime',
         Groups = { [2] = 'Image' },
-        ValueConv = function(_self, val) return math.exp(-val / 96 * log(2)) end,
+        ValueConv = function(_self, val) return exp(-val / 96 * log(2)) end,
         ValueConvInv = function(_self, val) return -log(val) * 96 / log(2) end,
         PrintConv = function(_self, val) return Exif.PrintExposureTime(val) end,
         PrintConvInv = function(_self, val) return Exif.ConvertFraction(val) end,
@@ -8631,7 +8632,7 @@ Canon.ColorData3 = binaryDataAttrs {
     -- 0xc8-0x1c7: some sort of color table (ref 37)
     [0x248] = { -- #37
         Name = 'FlashOutput',
-        ValueConv = function(_self, val) if val >= 255 then return 255 end return math.exp((val - 200) / 16 * log(2)) end,
+        ValueConv = function(_self, val) if val >= 255 then return 255 end return exp((val - 200) / 16 * log(2)) end,
         ValueConvInv = function(_self, val) if num(val, '==') == 255 then return 255 end return 200 + log(val) * 16 / log(2) end,
         PrintConv = function(_self, val) if num(val, '==') == 255 then return 'Strobe or Misfire' end return sprintf('%.0f%%', val * 100) end,
         PrintConvInv = function(_self, val) local c1 = matches(val, [[^(\d(\.?\d*))]]) if c1 then return num(c1) / 100 end return 255 end,
@@ -8704,7 +8705,7 @@ Canon.ColorData4 = binaryDataAttrs {
     [0x0e7] = { Name = 'AverageBlackLevel',     Format = 'int16u[4]' }, -- #IB
     [0x26b] = { -- #github389
         Name = 'FlashOutput',
-        ValueConv = function(_self, val) if val >= 255 then return 255 end return math.exp((val - 200) / 16 * log(2)) end,
+        ValueConv = function(_self, val) if val >= 255 then return 255 end return exp((val - 200) / 16 * log(2)) end,
         ValueConvInv = function(_self, val) if num(val, '==') == 255 then return 255 end return 200 + log(val) * 16 / log(2) end,
         PrintConv = function(_self, val) if num(val, '==') == 255 then return 'Strobe or Misfire' end return sprintf('%.0f%%', val * 100) end,
         PrintConvInv = function(_self, val) local c1 = matches(val, [[^(\d(\.?\d*))]]) if c1 then return num(c1) / 100 end return 255 end,
@@ -9199,7 +9200,7 @@ Canon.ColorData7 = binaryDataAttrs {
     [0x114] = { Name = 'AverageBlackLevel',     Format = 'int16u[4]' }, -- #IB
     [0x198] = { -- #github389
         Name = 'FlashOutput',
-        ValueConv = function(_self, val) if val >= 255 then return 255 end return math.exp((val - 200) / 16 * log(2)) end,
+        ValueConv = function(_self, val) if val >= 255 then return 255 end return exp((val - 200) / 16 * log(2)) end,
         ValueConvInv = function(_self, val) if num(val, '==') == 255 then return 255 end return 200 + log(val) * 16 / log(2) end,
         PrintConv = function(_self, val) if num(val, '==') == 255 then return 'Strobe or Misfire' end return sprintf('%.0f%%', val * 100) end,
         PrintConvInv = function(_self, val) local c1 = matches(val, [[^(\d(\.?\d*))]]) if c1 then return num(c1) / 100 end return 255 end,
@@ -9664,7 +9665,7 @@ Canon.ColorData10 = binaryDataAttrs {
     },
     [0x299] = { -- #github389
         Name = 'FlashOutput',
-        ValueConv = function(_self, val) if val >= 255 then return 255 end return math.exp((val - 200) / 16 * log(2)) end,
+        ValueConv = function(_self, val) if val >= 255 then return 255 end return exp((val - 200) / 16 * log(2)) end,
         ValueConvInv = function(_self, val) if num(val, '==') == 255 then return 255 end return 200 + log(val) * 16 / log(2) end,
         PrintConv = function(_self, val) if num(val, '==') == 255 then return 'Strobe or Misfire' end return sprintf('%.0f%%', val * 100) end,
         PrintConvInv = function(_self, val) local c1 = matches(val, [[^(\d(\.?\d*))]]) if c1 then return num(c1) / 100 end return 255 end,
@@ -9919,7 +9920,7 @@ Canon.ColorData12 = binaryDataAttrs {
     },
     [0x203] = { -- #github389
         Name = 'FlashOutput',
-        ValueConv = function(_self, val) if val >= 255 then return 255 end return math.exp((val - 200) / 16 * log(2)) end,
+        ValueConv = function(_self, val) if val >= 255 then return 255 end return exp((val - 200) / 16 * log(2)) end,
         ValueConvInv = function(_self, val) if num(val, '==') == 255 then return 255 end return 200 + log(val) * 16 / log(2) end,
         PrintConv = function(_self, val) if num(val, '==') == 255 then return 'Strobe or Misfire' end return sprintf('%.0f%%', val * 100) end,
         PrintConvInv = function(_self, val) local c1 = matches(val, [[^(\d(\.?\d*))]]) if c1 then return num(c1) / 100 end return 255 end,
@@ -10846,7 +10847,7 @@ Canon.uuid = {
         SubDirectory = {
             TagTable = 'lexiftool.Exif.Main',
             ProcessProc = ExifTool.ProcessTIFF,
-            WriteProc = Writer.WriteTIFF,
+            WriteProc = ExifTool.WriteTIFF,
         },
     },
     CMT2 = { -- (CR3 files)
@@ -10855,7 +10856,7 @@ Canon.uuid = {
         SubDirectory = {
             TagTable = 'lexiftool.Exif.Main',
             ProcessProc = ExifTool.ProcessTIFF,
-            WriteProc = Writer.WriteTIFF,
+            WriteProc = ExifTool.WriteTIFF,
         },
     },
     CMT3 = { -- (CR3 files)
@@ -10870,7 +10871,7 @@ Canon.uuid = {
             TagTable = 'lexiftool.Canon.Main',
             DirName = 'MakerNotes', -- (necessary for mechanism that prevents these from being deleted)
             ProcessProc = false, -- predeclaration, see below for implementation
-            WriteProc = Writer.WriteTIFF,
+            WriteProc = ExifTool.WriteTIFF,
         },
     },
     CMT4 = { -- (CR3 files)
@@ -10879,7 +10880,7 @@ Canon.uuid = {
         SubDirectory = {
             TagTable = 'lexiftool.GPS.Main',
             ProcessProc = ExifTool.ProcessTIFF,
-            WriteProc = Writer.WriteTIFF,
+            WriteProc = ExifTool.WriteTIFF,
             DirName = 'GPS',
         },
     },
@@ -11394,7 +11395,7 @@ function Canon.LensWithTC(lens, shortFocal)
     if sf then
         -- short focal length (port: sf, the separate `my $sf = $1` assignment line is merged above)
         for _, tc in ipairs({ 1, 1.4, 2, 2.8 }) do
-            if math.abs(num(shortFocal) - num(sf) * tc) <= 0.9 then
+            if abs(num(shortFocal) - num(sf) * tc) <= 0.9 then
                 if tc > 1 then lens = lens .. ' + ' .. str(tc) .. 'x' end
                 break
             end
@@ -11436,7 +11437,7 @@ function Canon.CalcSensorDiag(et)
         -- sensor isn't square (may happen if rationals have been reduced)
         x1 ~= y1
     then
-        return math.sqrt(x1 * x1 + y1 * y1) * 0.0254
+        return sqrt(x1 * x1 + y1 * y1) * 0.0254
     end
     return nil
 end
@@ -11498,7 +11499,7 @@ function Canon.PrintLensID(printConv, lensType, shortFocal, longFocal, maxApertu
                         sf = sf * c1;  lf = lf * c1
                         sa = sa * c1;  la = la * c1
                     end
-                    if math.abs(shortFocal - sf * tc) > 0.9 then goto next end
+                    if abs(shortFocal - sf * tc) > 0.9 then goto next end
                     local tclens = lens
                     local isTCLens, lns, _, t3 = isMatch(lens, [[^(.*) \+ (RF)?(\d+(\.\d*)?)x$]])
                     if isTCLens then
@@ -11513,7 +11514,7 @@ function Canon.PrintLensID(printConv, lensType, shortFocal, longFocal, maxApertu
                         tclens = tclens .. " + " .. modelTCName
                     end
                     push(maybe, tclens)
-                    if math.abs(longFocal  - lf * tc) > 0.9 then goto next end
+                    if abs(longFocal  - lf * tc) > 0.9 then goto next end
                     push(likely, tclens)
                     if truthy(maxAperture) then
                         -- (not 100% sure that TC affects MaxAperture, but it should!)
@@ -11632,9 +11633,9 @@ function Canon.ValidateAFInfo(dataPt, offset, size)
     if not (truthy(h1) and truthy(w1)) then return 0 end
     local f1 = w1 / h1
     -- check for normal aspect ratio
-    if math.abs(f1 - 1.33) < 0.01 or math.abs(f1 - 1.67) < 0.01 then return 1 end
+    if abs(f1 - 1.33) < 0.01 or abs(f1 - 1.67) < 0.01 then return 1 end
     -- ZoomBrowser can modify this for rotated images (ref Joshua Bixby)
-    if math.abs(f1 - 0.75) < 0.01 or math.abs(f1 - 0.60) < 0.01 then return 1 end
+    if abs(f1 - 0.75) < 0.01 or abs(f1 - 0.60) < 0.01 then return 1 end
     local w2 = Get16u(dataPt, offset + 8)
     local h2 = Get16u(dataPt, offset + 10)
     if not (truthy(h2) and truthy(w2)) then return 0 end
@@ -11642,8 +11643,8 @@ function Canon.ValidateAFInfo(dataPt, offset, size)
     -- (but the Powershot AFImageHeight is odd, hence the test above)
     if w1 == h1 then return 0 end
     local f2 = w2 / h2
-    if math.abs(1 - f1 / f2) < 0.01 then return 1 end
-    if math.abs(1 - f1 * f2) < 0.01 then return 1 end
+    if abs(1 - f1 / f2) < 0.01 then return 1 end
+    if abs(1 - f1 * f2) < 0.01 then return 1 end
     return 0
 end
 
@@ -11773,7 +11774,7 @@ function Canon.CameraISO(val, inv)
         [20] = 800, -- #PH
     }
     if truthy(inv) then
-        rtnVal = ReverseLookup(val, isoLookup)
+        rtnVal = Writer().ReverseLookup(val, isoLookup)
         if rtnVal == nil and IsInt(val) then
             rtnVal = (val & 0x3fff) | 0x4000
         end
@@ -12006,9 +12007,9 @@ function Canon.CanonEvInv(number)
     end
     local val = int(number)
     local frac = number - val
-    if math.abs(frac - 0.33) < 0.05 then
+    if abs(frac - 0.33) < 0.05 then
         frac = 0x0c
-    elseif math.abs(frac - 0.67) < 0.05 then
+    elseif abs(frac - 0.67) < 0.05 then
         frac = 0x14
     else
         frac = int(frac * 0x20 + 0.5)
@@ -12126,7 +12127,7 @@ function Canon.AFTrackingHistory128(dat, lay)
         if tPrev ~= nil and (t > tPrev or tPrev - t > 1e6) then break end
         if lay == 2 then
             local pt = { Get16s(rec,0x30),Get16s(rec,0x32) }
-            if not (math.abs(pt[1]) > 4000 or math.abs(pt[2]) > 4000) then
+            if not (abs(pt[1]) > 4000 or abs(pt[2]) > 4000) then
                 if t0 == nil then t0 = t end
                 tPrev = t
                 push(list, sprintf('%+.1f ms: raw centre %+d %+d', (t - t0) / 1000, pt[1], pt[2]))

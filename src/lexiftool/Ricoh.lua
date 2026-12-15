@@ -550,8 +550,8 @@ Ricoh.Type2 = {
 Ricoh.ImageInfo = {
     GROUPS = { [0] = 'MakerNotes', [2] = 'Image' },
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = function(...) return require('lexiftool.Writer').WriteBinaryData(...) end,
-    CHECK_PROC = function(...) return require('lexiftool.Writer').CheckBinaryData(...) end,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     PRIORITY = 0,
     FORMAT = 'int8u',
@@ -764,8 +764,8 @@ Ricoh.ThetaSubdir = {
 Ricoh.FaceInfo = {
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = function(...) return require('lexiftool.Writer').WriteBinaryData(...) end,
-    CHECK_PROC = function(...) return require('lexiftool.Writer').CheckBinaryData(...) end,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FIRST_ENTRY = 0,
     DATAMEMBER = { 181 },
@@ -828,8 +828,8 @@ Ricoh.FaceInfo = {
 Ricoh.FirmwareInfo = {
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = function(...) return require('lexiftool.Writer').WriteBinaryData(...) end,
-    CHECK_PROC = function(...) return require('lexiftool.Writer').CheckBinaryData(...) end,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     [0x00] = {
         Name = 'FirmwareRevision',
@@ -845,8 +845,8 @@ Ricoh.FirmwareInfo = {
 Ricoh.SerialInfo = {
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = function(...) return require('lexiftool.Writer').WriteBinaryData(...) end,
-    CHECK_PROC = function(...) return require('lexiftool.Writer').CheckBinaryData(...) end,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     NOTES = 'This information is found in images from the GXR.',
     [0] = {

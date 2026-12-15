@@ -49,12 +49,7 @@ MinoltaRaw.Main = {
             TagTable = 'lexiftool.Exif.Main',
             -- this EXIF information starts with a TIFF header
             ProcessProc = ExifTool.ProcessTIFF,
-            -- (upstream Image::ExifTool::WriteTIFF -- this port has the
-            --  directory-level TIFF writer in Writer, since ExifTool.WriteTIFF
-            --  is already the file-level one)
-            WriteProc = function(et, dirInfo, tagTablePtr)
-                return require('lexiftool.Writer').WriteTIFF(et, dirInfo, tagTablePtr)
-            end,
+            WriteProc = ExifTool.WriteTIFF,
         },
     },
     ['\0PRD'] = { -- Raw Picture Dimensions
@@ -75,8 +70,8 @@ MinoltaRaw.Main = {
 -- Minolta MRW PRD information (ref 2)
 MinoltaRaw.PRD = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = function(...) return require('lexiftool.Writer').WriteBinaryData(...) end,
-    CHECK_PROC = function(...) return require('lexiftool.Writer').CheckBinaryData(...) end,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
     DATAMEMBER = { 0 },
@@ -135,8 +130,8 @@ MinoltaRaw.PRD = {
 -- Minolta MRW WBG information (ref 2)
 MinoltaRaw.WBG = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = function(...) return require('lexiftool.Writer').WriteBinaryData(...) end,
-    CHECK_PROC = function(...) return require('lexiftool.Writer').CheckBinaryData(...) end,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
     FIRST_ENTRY = 0,
@@ -162,8 +157,8 @@ MinoltaRaw.WBG = {
 -- Minolta MRW RIF information (ref 2)
 MinoltaRaw.RIF = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = function(...) return require('lexiftool.Writer').WriteBinaryData(...) end,
-    CHECK_PROC = function(...) return require('lexiftool.Writer').CheckBinaryData(...) end,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Image' },
     FIRST_ENTRY = 0,

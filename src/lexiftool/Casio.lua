@@ -28,7 +28,6 @@
 local ExifTool = require('lexiftool')
 local valueCondition = ExifTool.valueCondition
 require('lexiftool.Exif')    -- (upstream: use Image::ExifTool::Exif)
-local Writer = require('lexiftool.Writer')
 local perl = require('lexiftool.perl')
 local matches = perl.matches
 local isMatch = perl.isMatch
@@ -1821,8 +1820,8 @@ Casio.Type2 = {
 -- face detection information (ref PH) (EX-H5)
 Casio.FaceInfo1 = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Image' },
     WRITABLE = 1,
     FIRST_ENTRY = 0,
@@ -1898,8 +1897,8 @@ Casio.FaceInfo1 = {
 -- face detection information (ref PH) (EX-ZR100)
 Casio.FaceInfo2 = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Image' },
     WRITABLE = 1,
     FIRST_ENTRY = 0,

@@ -30,6 +30,7 @@ local tr = perl.tr
 local int = perl.int
 local str = perl.str
 local truthy = perl.truthy
+local abs = perl.abs
 local Get32u = ExifTool.Get32u
 local Set32u = ExifTool.Set32u
 local SetByteOrder = ExifTool.SetByteOrder
@@ -238,7 +239,7 @@ PhaseOne.Main = {
         Name = 'ShutterSpeedValue',
         Format = 'float',
         ValueConv = function(_self, val)
-            if math.abs(perl.num(val, 'abs')) < 100 then return 2 ^ (-val) end return 0
+            if abs(val) < 100 then return 2 ^ (-val) end return 0
         end,
         ValueConvInv = function(_self, val)
             if val > 0 then return -perl.log(val) / perl.log(2) end

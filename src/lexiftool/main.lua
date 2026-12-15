@@ -50,7 +50,7 @@
 --               one instead of running it) and -use of
 --               anything but MWG. The -if condition is Perl code: it runs
 --               through perl.eval, an interpreter for the part of Perl such
---               code uses (see perl.lua); Perl outside that subset is
+--               code uses (see perl/eval.lua); Perl outside that subset is
 --               reported as "Perl syntax unsupported in lexiftool: ...",
 --               also without -v. -ver -v names the Lua counterpart of each
 --               optional Perl module (luaRecommends) and adds a line for

@@ -32,8 +32,9 @@ local Get64u = ExifTool.Get64u
 local Set32u = ExifTool.Set32u
 local SetByteOrder = ExifTool.SetByteOrder
 local GetTagTable = ExifTool.GetTagTable
-local Writer = require('lexiftool.Writer')
-local Write = Writer.Write
+-- (Writer.pl's routines, loaded on first use like upstream's AUTOLOAD)
+local function Writer() return require('lexiftool.Writer') end
+local Write = ExifTool.Write
 
 local InDesign = {}
 
@@ -108,10 +109,10 @@ function InDesign.ProcessIND(et, dirInfo)
     end
     if outfile then
         -- make XMP the preferred group for writing
-        Writer.InitWriteDirs(et, indMap, 'XMP')
+        Writer().InitWriteDirs(et, indMap, 'XMP')
 
         if not Write(outfile, buff, buf2) then err = 1; goto DONE end
-        local result = Writer.CopyBlock(raf, outfile, pos - 8192)
+        local result = Writer().CopyBlock(raf, outfile, pos - 8192)
         if not perlTruthy(result) then
             err = result ~= nil and 'Error reading InDesign database' or 1
             goto DONE
@@ -196,7 +197,7 @@ function InDesign.ProcessIND(et, dirInfo)
                     --  wants the group delete flagged -- see the DelGroup
                     --  comment there -- so it empties the packet instead of
                     --  returning the existing data unchanged)
-                    DelGroup = outfile and Writer.IsGroupDeleted(et, 'XMP') or nil,
+                    DelGroup = outfile and Writer().IsGroupDeleted(et, 'XMP') or nil,
                 }
                 -- validate xmp data length (should be same as length in header - 4)
                 local xmpLen = unpack(streamInt32u, lenWord)
@@ -213,7 +214,7 @@ function InDesign.ProcessIND(et, dirInfo)
                     -- make sure that XMP is writable
                     local classID = Get32u(hdr, 20)
                     if classID & 0x40000000 == 0 then err = 'XMP stream is not writable'; break end
-                    local xmp = Writer.WriteDirectory(et, dirInfo2, tagTablePtr)
+                    local xmp = Writer().WriteDirectory(et, dirInfo2, tagTablePtr)
                     if perlTruthy(xmp) and perlTruthy(length(xmp)) then
                         -- write new xmp with leading length word
                         buff = pack(streamInt32u, length(xmp)) .. xmp
@@ -243,7 +244,7 @@ function InDesign.ProcessIND(et, dirInfo)
         if outfile then
             -- write object header and data
             if not Write(outfile, hdr, buff) then err = 1; break end
-            local result = Writer.CopyBlock(raf, outfile, len)
+            local result = Writer().CopyBlock(raf, outfile, len)
             if not perlTruthy(result) then
                 err = result ~= nil and 'Truncated stream data' or 1
                 break

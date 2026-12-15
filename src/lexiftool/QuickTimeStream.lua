@@ -86,6 +86,7 @@ local int = perl.int
 local localtime, gmtime = perl.localtime, perl.gmtime
 local truthy = perl.truthy
 local tsort = perl.tsort
+local abs = perl.abs
 local Get8u = ExifTool.Get8u
 local Get16u = ExifTool.Get16u
 local Get16s = ExifTool.Get16s
@@ -2432,8 +2433,8 @@ function ProcessFreeGPS(et, dirInfo, tagTbl)
         --  0030: 41 4e 45 00 e3 56 96 45 82 b1 ca 44 5c 8f fa 40 [ANE..V.E...D\..@]
         --  0040: c3 75 56 43 8c ff ff ff 8c 00 00 00 c3 fd ff ff [.uVC............]
         for dat in eachMatch(dataPt, [[(?s)(A[NS][EW]\0.{28})]]) do
-            lat = math.abs(GetFloat(dat, 4)) -- (abs just to be safe)
-            lon = math.abs(GetFloat(dat, 8)) -- (abs just to be safe)
+            lat = abs(GetFloat(dat, 4)) -- (abs just to be safe)
+            lon = abs(GetFloat(dat, 8)) -- (abs just to be safe)
             spd = GetFloat(dat, 12) * knotsToKph
             trk = GetFloat(dat, 16)
             acc = map(SignedInt32, { unpack('x20V3', dat) })
@@ -2493,8 +2494,8 @@ function ProcessFreeGPS(et, dirInfo, tagTbl)
         --  00b0: 2a 37 35 0d 0a 00 00 00 00 00 00 00 00 00 00 00 [*75.............]
         latRef, lonRef = c1, c2
         hr, min, sec, yr, mon, day, acc[1], acc[2], acc[3] = unpack('x16V3x52V3V3', dataPt)
-        lat = math.abs(GetDouble(dataPt, 32)) -- (abs just to be safe)
-        lon = math.abs(GetDouble(dataPt, 48)) -- (abs just to be safe)
+        lat = abs(GetDouble(dataPt, 32)) -- (abs just to be safe)
+        lon = abs(GetDouble(dataPt, 48)) -- (abs just to be safe)
         spd = GetDouble(dataPt, 64) * knotsToKph
         trk = GetDouble(dataPt, 72)
         acc = map(SignedInt32_1000, acc) -- (NC)
@@ -2542,8 +2543,8 @@ function ProcessFreeGPS(et, dirInfo, tagTbl)
             --  0010: 49 51 53 5f 41 37 5f 32 30 31 35 30 34 31 37 00 [IQS_A7_20150417.]
             --  0020: 4d 61 72 20 32 39 20 32 30 31 37 2c 20 31 36 3a [Mar 29 2017, 16:]
             ddd = 1
-            lat = math.abs(Get32s(dataPt, 0x4c) / 1e7)
-            lon = math.abs(Get32s(dataPt, 0x50) / 1e7)
+            lat = abs(Get32s(dataPt, 0x4c) / 1e7)
+            lon = abs(Get32s(dataPt, 0x50) / 1e7)
             spd = Get32s(dataPt, 0x54) / 100 * mpsToKph
             alt = GetFloat(dataPt, 0x58) / 1000 -- (NC)
         else
@@ -2564,7 +2565,7 @@ function ProcessFreeGPS(et, dirInfo, tagTbl)
                 lat = (lat - 187.982162849635) / 3
                 lon = (lon - 2199.19873715495) / 2
                 ddd = 1
-            elseif Get32u(dataPt, 0) == 0x400000 and math.abs(lat) <= 90 and math.abs(lon) <= 180 then
+            elseif Get32u(dataPt, 0) == 0x400000 and abs(lat) <= 90 and abs(lon) <= 180 then
                 if truthy(debug) then et:FoundTag('GPSType', '17c') end
                 -- Transcend Drive Body Camera 70
                 --  0000: 00 00 40 00 66 72 65 65 47 50 53 20 4c 00 00 00 [..@.freeGPS L...]
@@ -2583,7 +2584,7 @@ function ProcessFreeGPS(et, dirInfo, tagTbl)
             -- lat/lon also stored as doubles by Transcend Driver Pro 230 (ref PH)
             local lat2, lon2 = GetDouble(dataPt, 0x70), GetDouble(dataPt, 0x80)
             -- (0xa0 is altitude, don't know what 0x98 and 0xa8 are)
-            if math.abs(lat2 - lat) < 0.001 and math.abs(lon2 - lon) < 0.001 then
+            if abs(lat2 - lat) < 0.001 and abs(lon2 - lon) < 0.001 then
                 lat = lat2
                 lon = lon2
                 alt = GetDouble(dataPt, 0xa0)
@@ -2838,8 +2839,8 @@ function QuickTimeStream.ParseTag(et, tag, dataPt)
             local lat = a[6] / 1e3
             local lon = a[8] / 1e3
             lat, lon = ConvertLatLon(lat, lon)
-            if a[5] == 'S' then lat = -math.abs(lat) end
-            if a[7] == 'W' then lon = -math.abs(lon) end
+            if a[5] == 'S' then lat = -abs(lat) end
+            if a[7] == 'W' then lon = -abs(lon) end
             et:HandleTag(tagTbl, 'GPSLatitude', lat)
             et:HandleTag(tagTbl, 'GPSLongitude', lon)
             et:HandleTag(tagTbl, 'GPSSpeed', a[4] / 1e3)
@@ -3031,7 +3032,7 @@ function QuickTimeStream.Process_gps0(et, dirInfo, tagTbl)
         -- lat/long are in DDDMM.MMMM format
         local lat = GetDouble(dataPt, pos)
         local lon = GetDouble(dataPt, pos + 8)
-        if not (math.abs(lat) > 9000 or math.abs(lon) > 18000) then
+        if not (abs(lat) > 9000 or abs(lon) > 18000) then
             lat, lon = ConvertLatLon(lat, lon)
             local a = { unpack('C*', substr(dataPt, pos + 22, 6)) } -- unpack date/time
             a[1] = a[1] + 2000
@@ -3253,7 +3254,7 @@ function QuickTimeStream.ProcessRIFFTrailer(et, dirInfo, tagTbl)
                 -- lat/long are in DDDMM.MMMM format
                 local lat = GetDouble(buff, pos + 4)
                 local lon = GetDouble(buff, pos + 12)
-                if math.abs(lat) > 9000 or math.abs(lon) > 18000 then
+                if abs(lat) > 9000 or abs(lon) > 18000 then
                     if truthy(et:Warn('Bad gps0 record')) then break end
                 end
                 lat, lon = ConvertLatLon(lat, lon)
@@ -3761,8 +3762,8 @@ function QuickTimeStream.ProcessInsta360(et, dirInfo)
                     et.DOC_COUNT = (et.DOC_COUNT or 0) + 1
                     et.DOC_NUM = et.DOC_COUNT
                     for _, k in ipairs({ 4, 6, 8, 9, 10 }) do a[k + 1] = GetDouble(a[k + 1], 0) end
-                    if a[6] == 'S' then a[5] = -math.abs(a[5]) end -- (abs just in case it was already signed)
-                    if a[8] ~= 'E' then a[7] = -math.abs(a[7]) end
+                    if a[6] == 'S' then a[5] = -abs(a[5]) end -- (abs just in case it was already signed)
+                    if a[8] ~= 'E' then a[7] = -abs(a[7]) end
                     local ms = ''
                     if truthy(a[3]) then ms = subst(sprintf('.%.3d', a[3]), [[0+$]], '') end
                     et:HandleTag(tagTbl, 'GPSDateTime', ConvertUnixTime(a[1]) .. ms .. 'Z')

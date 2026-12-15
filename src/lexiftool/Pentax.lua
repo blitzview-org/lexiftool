@@ -89,7 +89,8 @@
 local ExifTool = require('lexiftool')
 local valueCondition = ExifTool.valueCondition
 local startBase = ExifTool.startBase
-local Writer = require('lexiftool.Writer')
+-- (Writer.pl's routines, loaded on first use like upstream's AUTOLOAD)
+local function Writer() return require('lexiftool.Writer') end
 local perl = require('lexiftool.perl')
 local perlTruthy = perl.truthy
 local isMatch, findAll, subst, substN = perl.isMatch, perl.findAll, perl.subst, perl.substN
@@ -101,6 +102,7 @@ local length = perl.length
 local int, neg, uv = perl.int, perl.neg, perl.uv
 local sprintf = perl.sprintf
 local str = perl.str
+local abs, exp = perl.abs, perl.exp
 local Exif = require('lexiftool.Exif')
 local GPS = require('lexiftool.GPS')
 local HP = require('lexiftool.HP')
@@ -911,8 +913,8 @@ local noYes = { [0] = 'No', [1] = 'Yes' }
 local binaryDataAttrs = function(t)
     for k, v in pairs {
         PROCESS_PROC = ExifTool.ProcessBinaryData,
-        WRITE_PROC = Writer.WriteBinaryData,
-        CHECK_PROC = Writer.CheckBinaryData,
+        WRITE_PROC = ExifTool.WriteBinaryData,
+        CHECK_PROC = ExifTool.CheckBinaryData,
         WRITABLE = 1,
         FIRST_ENTRY = 0,
     } do t[k] = v end
@@ -1727,7 +1729,7 @@ Pentax.Main = {
                 if perl.num(c1) == 3 then return val + 0x2000 end
                 return nil
             end
-            return math.abs(val - int(val) - .5) > 0.05 and int(val * 3 + 0.5) or int(val + 10)
+            return abs(val - int(val) - .5) > 0.05 and int(val * 3 + 0.5) or int(val + 10)
         end },
         PrintConv = function(_self, val)
             local v = split(' ', val)
@@ -2625,7 +2627,7 @@ Pentax.Main = {
         -- the sensitivity from a shutter speed faster than the standard setting in ISO Auto"
         ValueConv    = { false,
             function(_self, val)
-                return perlTruthy(val) and math.exp(-Pentax.PentaxEv(val - 68) * perl.log(2)) or 0
+                return perlTruthy(val) and exp(-Pentax.PentaxEv(val - 68) * perl.log(2)) or 0
             end },
         ValueConvInv = { false,
             function(_self, val)
@@ -3612,7 +3614,7 @@ Pentax.CameraSettings = binaryDataAttrs {
     [6] = {
         Name = 'ISOFloor', -- #PH
         -- manual ISO or minimum ISO in Auto ISO mode - PH
-        ValueConv = function(_self, val) return int(100 * math.exp(Pentax.PentaxEv(val - 32) * perl.log(2)) + 0.5) end,
+        ValueConv = function(_self, val) return int(100 * exp(Pentax.PentaxEv(val - 32) * perl.log(2)) + 0.5) end,
         ValueConvInv = function(_self, val) return Pentax.PentaxEvInv(perl.log(val / 100) / perl.log(2)) + 32 end,
     },
     [7] = {
@@ -3845,7 +3847,7 @@ Pentax.CameraSettings = binaryDataAttrs {
         Name = 'TvExposureTimeSetting',
         Condition = function(self) return isMatch(self.Model, [[(K10D|GX10)\b]]) end,
         Notes = 'K10D only',
-        ValueConv = function(_self, val) return math.exp(-Pentax.PentaxEv(val - 68) * perl.log(2)) end,
+        ValueConv = function(_self, val) return exp(-Pentax.PentaxEv(val - 68) * perl.log(2)) end,
         ValueConvInv = function(_self, val) return Pentax.PentaxEvInv(-perl.log(val) / perl.log(2)) + 68 end,
         PrintConv = function(_self, val) return Exif.PrintExposureTime(val) end,
         PrintConvInv = function(_self, val) return Exif.ConvertFraction(val) end,
@@ -3854,7 +3856,7 @@ Pentax.CameraSettings = binaryDataAttrs {
         Name = 'AvApertureSetting',
         Condition = function(self) return isMatch(self.Model, [[(K10D|GX10)\b]]) end,
         Notes = 'K10D only',
-        ValueConv = function(_self, val) return math.exp(Pentax.PentaxEv(val - 68) * perl.log(2) / 2) end,
+        ValueConv = function(_self, val) return exp(Pentax.PentaxEv(val - 68) * perl.log(2) / 2) end,
         ValueConvInv = function(_self, val) return Pentax.PentaxEvInv(perl.log(val) * 2 / perl.log(2)) + 68 end,
         PrintConv = function(_self, val) return sprintf('%.1f', val) end,
         PrintConvInv = function(_self, val) return val end,
@@ -3869,7 +3871,7 @@ Pentax.CameraSettings = binaryDataAttrs {
         -- 40 => 200, 43 => 250, 44 => 280, 45 => 320,
         -- 48 => 400, 51 => 500, 52 => 560, 53 => 640,
         -- 56 => 800, 59 => 1000,60 => 1100,61 => 1250, 64 => 1600
-        ValueConv = function(_self, val) return int(100 * math.exp(Pentax.PentaxEv(val - 32) * perl.log(2)) + 0.5) end,
+        ValueConv = function(_self, val) return int(100 * exp(Pentax.PentaxEv(val - 32) * perl.log(2)) + 0.5) end,
         ValueConvInv = function(_self, val) return Pentax.PentaxEvInv(perl.log(val / 100) / perl.log(2)) + 32 end,
     },
     [21] = { -- #PH
@@ -3897,7 +3899,7 @@ Pentax.AEInfo = binaryDataAttrs {
     [0] = {
         Name = 'AEExposureTime',
         Notes = 'val = 24 * 2**((32-raw)/8)',
-        ValueConv = function(_self, val) return 24 * math.exp(-(val - 32) * perl.log(2) / 8) end,
+        ValueConv = function(_self, val) return 24 * exp(-(val - 32) * perl.log(2) / 8) end,
         ValueConvInv = function(_self, val) return -perl.log(val / 24) * 8 / perl.log(2) + 32 end,
         PrintConv = function(_self, val) return Exif.PrintExposureTime(val) end,
         PrintConvInv = function(_self, val) return Exif.ConvertFraction(val) end,
@@ -3905,7 +3907,7 @@ Pentax.AEInfo = binaryDataAttrs {
     [1] = {
         Name = 'AEAperture',
         Notes = 'val = 2**((raw-68)/16)',
-        ValueConv = function(_self, val) return math.exp((val - 68) * perl.log(2) / 16) end,
+        ValueConv = function(_self, val) return exp((val - 68) * perl.log(2) / 16) end,
         ValueConvInv = function(_self, val) return perl.log(val) * 16 / perl.log(2) + 68 end,
         PrintConv = function(_self, val) return sprintf('%.1f', val) end,
         PrintConvInv = function(_self, val) return val end,
@@ -3913,7 +3915,7 @@ Pentax.AEInfo = binaryDataAttrs {
     [2] = {
         Name = 'AE_ISO',
         Notes = 'val = 100 * 2**((raw-32)/8)',
-        ValueConv = function(_self, val) return 100 * math.exp((val - 32) * perl.log(2) / 8) end,
+        ValueConv = function(_self, val) return 100 * exp((val - 32) * perl.log(2) / 8) end,
         ValueConvInv = function(_self, val) return perl.log(val / 100) * 8 / perl.log(2) + 32 end,
         PrintConv = function(_self, val) return int(val + 0.5) end,
         PrintConvInv = function(_self, val) return val end,
@@ -3934,7 +3936,7 @@ Pentax.AEInfo = binaryDataAttrs {
     [5] = { -- #19
         Name = 'AEMinExposureTime',
         Notes = 'val = 24 * 2**((32-raw)/8)',
-        ValueConv = function(_self, val) return 24 * math.exp(-(val - 32) * perl.log(2) / 8) end,
+        ValueConv = function(_self, val) return 24 * exp(-(val - 32) * perl.log(2) / 8) end,
         ValueConvInv = function(_self, val) return -perl.log(val / 24) * 8 / perl.log(2) + 32 end,
         PrintConv = function(_self, val) return Exif.PrintExposureTime(val) end,
         PrintConvInv = function(_self, val) return Exif.ConvertFraction(val) end,
@@ -4023,7 +4025,7 @@ Pentax.AEInfo = binaryDataAttrs {
     [9] = { -- #19
         Name = 'AEMaxAperture',
         Notes = 'val = 2**((raw-68)/16)',
-        ValueConv = function(_self, val) return math.exp((val - 68) * perl.log(2) / 16) end,
+        ValueConv = function(_self, val) return exp((val - 68) * perl.log(2) / 16) end,
         ValueConvInv = function(_self, val) return perl.log(val) * 16 / perl.log(2) + 68 end,
         PrintConv = function(_self, val) return sprintf('%.1f', val) end,
         PrintConvInv = function(_self, val) return val end,
@@ -4031,7 +4033,7 @@ Pentax.AEInfo = binaryDataAttrs {
     [10] = { -- #19
         Name = 'AEMaxAperture2',
         Notes = 'val = 2**((raw-68)/16)',
-        ValueConv = function(_self, val) return math.exp((val - 68) * perl.log(2) / 16) end,
+        ValueConv = function(_self, val) return exp((val - 68) * perl.log(2) / 16) end,
         ValueConvInv = function(_self, val) return perl.log(val) * 16 / perl.log(2) + 68 end,
         PrintConv = function(_self, val) return sprintf('%.1f', val) end,
         PrintConvInv = function(_self, val) return val end,
@@ -4039,7 +4041,7 @@ Pentax.AEInfo = binaryDataAttrs {
     [11] = { -- #19
         Name = 'AEMinAperture',
         Notes = 'val = 2**((raw-68)/16)',
-        ValueConv = function(_self, val) return math.exp((val - 68) * perl.log(2) / 16) end,
+        ValueConv = function(_self, val) return exp((val - 68) * perl.log(2) / 16) end,
         ValueConvInv = function(_self, val) return perl.log(val) * 16 / perl.log(2) + 68 end,
         PrintConv = function(_self, val) return sprintf('%.0f', val) end,
         PrintConvInv = function(_self, val) return val end,
@@ -4111,7 +4113,7 @@ Pentax.AEInfo2 = binaryDataAttrs {
     [2] = {
         Name = 'AEExposureTime',
         Notes = 'val = 24 * 2**((32-raw)/8)',
-        ValueConv = function(_self, val) return 24 * math.exp(-(val - 32) * perl.log(2) / 8) end,
+        ValueConv = function(_self, val) return 24 * exp(-(val - 32) * perl.log(2) / 8) end,
         ValueConvInv = function(_self, val) return -perl.log(val / 24) * 8 / perl.log(2) + 32 end,
         PrintConv = function(_self, val) return Exif.PrintExposureTime(val) end,
         PrintConvInv = function(_self, val) return Exif.ConvertFraction(val) end,
@@ -4119,7 +4121,7 @@ Pentax.AEInfo2 = binaryDataAttrs {
     [3] = {
         Name = 'AEAperture',
         Notes = 'val = 2**((raw-68)/16)',
-        ValueConv = function(_self, val) return math.exp((val - 68) * perl.log(2) / 16) end,
+        ValueConv = function(_self, val) return exp((val - 68) * perl.log(2) / 16) end,
         ValueConvInv = function(_self, val) return perl.log(val) * 16 / perl.log(2) + 68 end,
         PrintConv = function(_self, val) return sprintf('%.1f', val) end,
         PrintConvInv = function(_self, val) return val end,
@@ -4127,7 +4129,7 @@ Pentax.AEInfo2 = binaryDataAttrs {
     [4] = {
         Name = 'AE_ISO',
         Notes = 'val = 100 * 2**((raw-32)/8)',
-        ValueConv = function(_self, val) return 100 * math.exp((val - 32) * perl.log(2) / 8) end,
+        ValueConv = function(_self, val) return 100 * exp((val - 32) * perl.log(2) / 8) end,
         ValueConvInv = function(_self, val) return perl.log(val / 100) * 8 / perl.log(2) + 32 end,
         PrintConv = function(_self, val) return int(val + 0.5) end,
         PrintConvInv = function(_self, val) return val end,
@@ -4196,7 +4198,7 @@ Pentax.AEInfo2 = binaryDataAttrs {
     [16] = {
         Name = 'AEMaxAperture',
         Notes = 'val = 2**((raw-68)/16)',
-        ValueConv = function(_self, val) return math.exp((val - 68) * perl.log(2) / 16) end,
+        ValueConv = function(_self, val) return exp((val - 68) * perl.log(2) / 16) end,
         ValueConvInv = function(_self, val) return perl.log(val) * 16 / perl.log(2) + 68 end,
         PrintConv = function(_self, val) return sprintf('%.1f', val) end,
         PrintConvInv = function(_self, val) return val end,
@@ -4204,7 +4206,7 @@ Pentax.AEInfo2 = binaryDataAttrs {
     [17] = {
         Name = 'AEMaxAperture2',
         Notes = 'val = 2**((raw-68)/16)',
-        ValueConv = function(_self, val) return math.exp((val - 68) * perl.log(2) / 16) end,
+        ValueConv = function(_self, val) return exp((val - 68) * perl.log(2) / 16) end,
         ValueConvInv = function(_self, val) return perl.log(val) * 16 / perl.log(2) + 68 end,
         PrintConv = function(_self, val) return sprintf('%.1f', val) end,
         PrintConvInv = function(_self, val) return val end,
@@ -4212,7 +4214,7 @@ Pentax.AEInfo2 = binaryDataAttrs {
     [18] = {
         Name = 'AEMinAperture',
         Notes = 'val = 2**((raw-68)/16)',
-        ValueConv = function(_self, val) return math.exp((val - 68) * perl.log(2) / 16) end,
+        ValueConv = function(_self, val) return exp((val - 68) * perl.log(2) / 16) end,
         ValueConvInv = function(_self, val) return perl.log(val) * 16 / perl.log(2) + 68 end,
         PrintConv = function(_self, val) return sprintf('%.0f', val) end,
         PrintConvInv = function(_self, val) return val end,
@@ -4220,7 +4222,7 @@ Pentax.AEInfo2 = binaryDataAttrs {
     [19] = {
         Name = 'AEMinExposureTime',
         Notes = 'val = 24 * 2**((32-raw)/8)',
-        ValueConv = function(_self, val) return 24 * math.exp(-(val - 32) * perl.log(2) / 8) end,
+        ValueConv = function(_self, val) return 24 * exp(-(val - 32) * perl.log(2) / 8) end,
         ValueConvInv = function(_self, val) return -perl.log(val / 24) * 8 / perl.log(2) + 32 end,
         PrintConv = function(_self, val) return Exif.PrintExposureTime(val) end,
         PrintConvInv = function(_self, val) return Exif.ConvertFraction(val) end,
@@ -4238,7 +4240,7 @@ Pentax.AEInfo3 = binaryDataAttrs {
     [16] = {
         Name = 'AEExposureTime',
         Notes = 'val = 24 * 2**((32-raw)/8)',
-        ValueConv = function(_self, val) return 24 * math.exp(-(val - 32) * perl.log(2) / 8) end,
+        ValueConv = function(_self, val) return 24 * exp(-(val - 32) * perl.log(2) / 8) end,
         ValueConvInv = function(_self, val) return -perl.log(val / 24) * 8 / perl.log(2) + 32 end,
         PrintConv = function(_self, val) return Exif.PrintExposureTime(val) end,
         PrintConvInv = function(_self, val) return Exif.ConvertFraction(val) end,
@@ -4246,7 +4248,7 @@ Pentax.AEInfo3 = binaryDataAttrs {
     [17] = {
         Name = 'AEAperture',
         Notes = 'val = 2**((raw-68)/16)',
-        ValueConv = function(_self, val) return math.exp((val - 68) * perl.log(2) / 16) end,
+        ValueConv = function(_self, val) return exp((val - 68) * perl.log(2) / 16) end,
         ValueConvInv = function(_self, val) return perl.log(val) * 16 / perl.log(2) + 68 end,
         PrintConv = function(_self, val) return sprintf('%.1f', val) end,
         PrintConvInv = function(_self, val) return val end,
@@ -4254,7 +4256,7 @@ Pentax.AEInfo3 = binaryDataAttrs {
     [18] = {
         Name = 'AE_ISO',
         Notes = 'val = 100 * 2**((raw-32)/8)',
-        ValueConv = function(_self, val) return 100 * math.exp((val - 32) * perl.log(2) / 8) end,
+        ValueConv = function(_self, val) return 100 * exp((val - 32) * perl.log(2) / 8) end,
         ValueConvInv = function(_self, val) return perl.log(val / 100) * 8 / perl.log(2) + 32 end,
         PrintConv = function(_self, val) return int(val + 0.5) end,
         PrintConvInv = function(_self, val) return val end,
@@ -4263,7 +4265,7 @@ Pentax.AEInfo3 = binaryDataAttrs {
     [28] = {
         Name = 'AEMaxAperture',
         Notes = 'val = 2**((raw-68)/16)',
-        ValueConv = function(_self, val) return math.exp((val - 68) * perl.log(2) / 16) end,
+        ValueConv = function(_self, val) return exp((val - 68) * perl.log(2) / 16) end,
         ValueConvInv = function(_self, val) return perl.log(val) * 16 / perl.log(2) + 68 end,
         PrintConv = function(_self, val) return sprintf('%.1f', val) end,
         PrintConvInv = function(_self, val) return val end,
@@ -4271,7 +4273,7 @@ Pentax.AEInfo3 = binaryDataAttrs {
     [29] = {
         Name = 'AEMaxAperture2',
         Notes = 'val = 2**((raw-68)/16)',
-        ValueConv = function(_self, val) return math.exp((val - 68) * perl.log(2) / 16) end,
+        ValueConv = function(_self, val) return exp((val - 68) * perl.log(2) / 16) end,
         ValueConvInv = function(_self, val) return perl.log(val) * 16 / perl.log(2) + 68 end,
         PrintConv = function(_self, val) return sprintf('%.1f', val) end,
         PrintConvInv = function(_self, val) return val end,
@@ -4279,7 +4281,7 @@ Pentax.AEInfo3 = binaryDataAttrs {
     [30] = {
         Name = 'AEMinAperture',
         Notes = 'val = 2**((raw-68)/16)',
-        ValueConv = function(_self, val) return math.exp((val - 68) * perl.log(2) / 16) end,
+        ValueConv = function(_self, val) return exp((val - 68) * perl.log(2) / 16) end,
         ValueConvInv = function(_self, val) return perl.log(val) * 16 / perl.log(2) + 68 end,
         PrintConv = function(_self, val) return sprintf('%.0f', val) end,
         PrintConvInv = function(_self, val) return val end,
@@ -4287,7 +4289,7 @@ Pentax.AEInfo3 = binaryDataAttrs {
     [31] = {
         Name = 'AEMinExposureTime',
         Notes = 'val = 24 * 2**((32-raw)/8)',
-        ValueConv = function(_self, val) return 24 * math.exp(-(val - 32) * perl.log(2) / 8) end,
+        ValueConv = function(_self, val) return 24 * exp(-(val - 32) * perl.log(2) / 8) end,
         ValueConvInv = function(_self, val) return -perl.log(val / 24) * 8 / perl.log(2) + 32 end,
         PrintConv = function(_self, val) return Exif.PrintExposureTime(val) end,
         PrintConvInv = function(_self, val) return Exif.ConvertFraction(val) end,
@@ -6901,7 +6903,7 @@ function Pentax.PrintFilter(val, inv, conv)
         vals = split([[,\s*]], val)
         -- convert filter name
         conv.OTHER = nil -- avoid recursion
-        v = Writer.ReverseLookup(perl.shift(vals), conv)
+        v = Writer().ReverseLookup(perl.shift(vals), conv)
         conv.OTHER = Pentax.PrintFilter
         if v == nil then return nil end
         push(cval, v)
@@ -6914,11 +6916,11 @@ function Pentax.PrintFilter(val, inv, conv)
             if not ok then return nil end
             t, v = c1, c2
             -- look up settings name
-            t = Writer.ReverseLookup(t, settingNames)
+            t = Writer().ReverseLookup(t, settingNames)
             if t == nil then return nil end
             if perlTruthy(ref(filterSettings[t][2])) then
                 -- look up settings value
-                v = Writer.ReverseLookup(v, filterSettings[t][2])
+                v = Writer().ReverseLookup(v, filterSettings[t][2])
                 if v == nil then return nil end
             else
                 if not ExifTool.IsInt(v) then return nil end

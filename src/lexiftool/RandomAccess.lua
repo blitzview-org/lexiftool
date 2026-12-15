@@ -46,11 +46,18 @@
 --                 in-memory file, read through a copy -- for string i/o
 --                 (upstream: a SCALAR ref), and the port's scalar
 --                 reference { ref = 'SCALAR', value = DATA } as well.
---               - Direct (unbuffered) ReadLine on a seekable file reads
---                 CHUNK_SIZE blocks and seeks back past the separator, since
---                 Lua's file:read has no `$/` (upstream: `<$fp>`).
+--               - Direct (unbuffered) ReadLine on a seekable file reads an
+--                 open io file handle through util.freadline of
+--                 lexiftool.util (the stream's buffer up to the separator,
+--                 upstream's `<$fp>`); since Lua's file:read has no `$/`,
+--                 any other handle reads CHUNK_SIZE blocks and seeks back
+--                 past the separator.
 --               - Port helpers without an upstream sub (after Close):
 --                 Length, ReadFile, IsPlainFile.
+--               - Perl's read() is the port helper read(), which reads an
+--                 open io file handle through util.fread of lexiftool.util
+--                 (a large read of a small file's rest sets up no buffer of
+--                 the full length).
 --------------------------------------------------------------------------------
 
 local perl = require('lexiftool.perl')
@@ -66,9 +73,22 @@ local SKIP_SIZE = 65536  -- size to skip when fast-forwarding over sequential da
 local SLURP_CHUNKS = 16  -- read this many chunks at a time when slurping
 
 -- (port helper: Perl's read($fp, $buff, $len) -- returns the number of bytes
---  read (0 at EOF, nil on error) and the data; sets ERROR like `$!`)
+--  read (0 at EOF, nil on error) and the data; sets ERROR like `$!`.
+--  An open file handle of the io library and a positive integer length are
+--  read by util.fread of lexiftool.util, which reads the first 8 KB before
+--  the rest: fp:read(len) sets up a buffer of len bytes first, and the
+--  JPEG writer reads 64 KB at a time to copy the rest of a file: for a
+--  small file a 64 KB buffer for a few hundred bytes, two per write, which
+--  cost more than the rest of WriteJPEG's tail together (allocating and
+--  releasing the large block).  Anything else takes fp:read.)
+local fread = require('lexiftool.util').fread
+local freadline = require('lexiftool.util').freadline
 local function read(self, fp, len)
-    local ok, data = pcall(fp.read, fp, len)
+    local data = fread(fp, len)
+    if data then return #data, data end
+    if data == nil then return 0, '' end
+    local ok
+    ok, data = pcall(fp.read, fp, len)
     if not ok then
         self.ERROR = data or 'Error reading from file'
         return nil, ''
@@ -201,8 +221,9 @@ end
 -- Returns: Number of bytes read, and the data read
 function RandomAccess:Read(len)
     local rtnVal, data
-    -- (Perl truncates the length, and numifies an undef one as 0)
-    len = math.tointeger(len) or math.floor(perl.num(len))
+    -- (Perl truncates the length, and numifies an undef one as 0; a UV
+    --  from a 64-bit size field stays one, as in Perl)
+    if math.type(len) ~= 'integer' then len = perl.int(len) end
 
     -- protect against reading too much at once
     -- (also from dying with a "Negative length" error)
@@ -330,8 +351,15 @@ function RandomAccess:ReadLine(rs)
         line = self.BUFF_PT:sub(self.POS + 1, self.POS + rtnVal)
         self.POS = pos
     else
-        -- (upstream: `$_[0] = <$fp>` -- Lua's file:read knows no `$/`, so
-        --  read chunks and give back what follows the separator)
+        -- (upstream: `$_[0] = <$fp>` -- Lua's file:read knows no `$/`:
+        --  util.freadline reads an open io file handle up to the separator
+        --  through its stream buffer; anything else reads chunks and gives
+        --  back what follows the separator)
+        line = freadline(fp, rs)
+        if line then
+            rtnVal = #line
+            goto done
+        end
         local parts = {}
         local tail = '' -- (end of the previous chunk, for a separator split across chunks)
         while true do
@@ -352,6 +380,7 @@ function RandomAccess:ReadLine(rs)
         line = table.concat(parts)
         rtnVal = #line
     end
+    ::done::
     if self.DEBUG then
         local pos = self:Tell() - rtnVal
         if not (self.DEBUG[pos] and self.DEBUG[pos] > rtnVal) then

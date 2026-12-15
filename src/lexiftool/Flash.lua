@@ -336,7 +336,7 @@ function Flash.ProcessMeta(et, dirInfo, tagTablePtr, single)
                 else
                     val = val .. '+'
                 end
-                val = val .. sprintf('%.2d:%.2d', math.floor(tz / 60), tz % 60)
+                val = val .. sprintf('%.2d:%.2d', int(tz / 60), tz % 60)
             end
         elseif type_ == 0x01 then -- boolean
             if pos + 1 > dirLen then break end

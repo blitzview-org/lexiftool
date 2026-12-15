@@ -27,7 +27,8 @@
 --------------------------------------------------------------------------------
 
 local ExifTool = require('lexiftool')   -- (upstream `use Image::ExifTool qw(:DataAccess :Utils)`)
-local Writer = require('lexiftool.Writer')
+-- (Writer.pl's routines, loaded on first use like upstream's AUTOLOAD)
+local function Writer() return require('lexiftool.Writer') end
 local perl = require('lexiftool.perl')
 local print = perl.print
 local substr = perl.substr
@@ -424,7 +425,7 @@ local function DoWriteIPTC(et, dirInfo, tagTablePtr)
 
     -- loop through new values and accumulate all IPTC information
     -- into lists based on their IPTC record type
-    for _, ti in ipairs(Writer.GetNewTagInfoList(et)) do
+    for _, ti in ipairs(Writer().GetNewTagInfoList(et)) do
         tagInfo = ti
         local tbl = tagInfo.Table
         local record = recordNum[tbl]
@@ -589,7 +590,7 @@ local function DoWriteIPTC(et, dirInfo, tagTablePtr)
                     tagInfo = iptcInfo[newRec][1]
                 end
                 local newTag = tagInfo.TagID
-                local nvHash = Writer.GetNewValueHash(et, tagInfo)
+                local nvHash = Writer().GetNewValueHash(et, tagInfo)
                 -- only add new values if...
                 local doSet, values
                 local found = foundRecOf(newRec)[newTag] or 0
@@ -660,14 +661,14 @@ local function DoWriteIPTC(et, dirInfo, tagTablePtr)
         -- write out this record unless we are setting it with a new value
         tagInfo = set[rec] and set[rec][tag]
         if tagInfo then
-            local nvHash = Writer.GetNewValueHash(et, tagInfo)
+            local nvHash = Writer().GetNewValueHash(et, tagInfo)
             len = pos - valuePtr
             local val = substr(dataPt, valuePtr, len)
             -- remove null terminator if it exists (written by braindead software like Picasa 2.0)
             if tagInfo.Format and isMatch(tagInfo.Format, [[^string]]) then val = subst(val, [[\0+$]], '') end
             local oldXlat = xlat
             val, xlat = FormatIPTC(et, tagInfo, val, xlat, rec, 1)
-            if truthy(Writer.IsOverwriting(et, nvHash, val)) then
+            if truthy(Writer().IsOverwriting(et, nvHash, val)) then
                 xlat = oldXlat   -- don't change translation (not writing this value)
                 et:VerboseValue('- ' .. perl.str(dirInfo.DirName) .. ':' .. tagInfo.Name, val)
                 et.CHANGED = (et.CHANGED or 0) + 1

@@ -30,7 +30,8 @@
 
 local ExifTool = require('lexiftool')
 local Exif = require('lexiftool.Exif')     -- (for %Image::ExifTool::Exif::orientation)
-local Writer = require('lexiftool.Writer')
+-- (Writer.pl's routines, loaded on first use like upstream's AUTOLOAD)
+local function Writer() return require('lexiftool.Writer') end
 local perl = require('lexiftool.perl')
 local carray = require('carray')
 local substr = perl.substr
@@ -95,7 +96,7 @@ Mini.Main = {
         SubDirectory = {
             TagTable = 'lexiftool.Exif.Main',
             ProcessProc = ExifTool.ProcessTIFF,
-            WriteProc = Writer.WriteTIFF,
+            WriteProc = ExifTool.WriteTIFF,
         },
     },
     xmp = {
@@ -441,7 +442,7 @@ function Mini.Write_mini(et, dirInfo, tagTbl)
     -- set Orientation if specified
     local val, nvHash = et:GetNewValue(Mini.Main.orientation_minus1)
     if val ~= nil then
-        local isOverwriting = Writer.IsOverwriting(et, nvHash, vars.orientation_minus1)
+        local isOverwriting = Writer().IsOverwriting(et, nvHash, vars.orientation_minus1)
         if perlTruthy(isOverwriting) and perl.num(val, '!=') ~= vars.orientation_minus1 then
             vars.orientation_minus1 = val
             et.CHANGED = (et.CHANGED or 0) + 1
@@ -473,7 +474,7 @@ function Mini.Write_mini(et, dirInfo, tagTbl)
             local tbl = GetTagTable(subdir.TagTable)
             local subdirInfo = { DataPt = oldPt }   -- (upstream's inner `my %dirInfo`)
             local oldChanged = et.CHANGED
-            if editDirs[name] then new = Writer.WriteDirectory(et, subdirInfo, tbl, subdir.WriteProc) end
+            if editDirs[name] then new = Writer().WriteDirectory(et, subdirInfo, tbl, subdir.WriteProc) end
             -- re-use original data if nothing changed (eg. avoid unnecessary restructuring)
             if et.CHANGED == oldChanged then new = oldPt end
             et.CHANGED = oldChanged -- (we'll handle this later)

@@ -28,7 +28,8 @@ local perl = require('lexiftool.perl')
 local print = perl.print
 local sprintf = perl.sprintf
 local tsort = perl.tsort
-local Writer = require('lexiftool.Writer')
+-- (Writer.pl's routines, loaded on first use like upstream's AUTOLOAD)
+local function Writer() return require('lexiftool.Writer') end
 
 local Exif = require('lexiftool.Exif')
 local MakerNotes = require('lexiftool.MakerNotes')
@@ -147,7 +148,7 @@ function WriteExif.CheckExif(_et, tagInfo, val)
             return 'No writable format'
         end
     end
-    return Writer.CheckValue(val, format, tagInfo.Count)
+    return Writer().CheckValue(val, format, tagInfo.Count)
 end
 
 --------------------------------------------------------------------------------
@@ -221,7 +222,7 @@ function WriteExif.RebuildMakerNotes(et, dirInfo, tagTablePtr)
         newTool.FILE_TYPE = et.FILE_TYPE
         newTool.TIFF_TYPE = et.TIFF_TYPE
         -- rewrite maker notes
-        rtnValue = Writer.WriteDirectory(newTool, subdirInfo, tagTablePtr)
+        rtnValue = Writer().WriteDirectory(newTool, subdirInfo, tagTablePtr)
         if rtnValue ~= nil and length(rtnValue) > 0 then
             local buf = carray.new('char'):append(rtnValue)
             -- add the dummy/empty preview image if necessary
@@ -736,7 +737,7 @@ function WriteExif.WriteExif(et, dirInfo, tagTablePtr)
         -- loop through new values and accumulate all information for this IFD
         local set, mayDelete, hasNewID = { }, { }, { }
         local wrongDir = crossDelete[dirName]
-        local newTagInfo = Writer.GetNewTagInfoList(et, tagTablePtr)
+        local newTagInfo = Writer().GetNewTagInfoList(et, tagTablePtr)
         for _, tagInfo in ipairs(newTagInfo) do
             local tagID = tagInfo.TagID
             hasNewID[tagID] = 1
@@ -804,7 +805,7 @@ function WriteExif.WriteExif(et, dirInfo, tagTablePtr)
             if #newTags > 1 then tsort(newTags) end
         else
             -- get a hash of directories we will be writing in this one
-            addDirs = Writer.GetAddDirHash(et, tagTablePtr, dirName)
+            addDirs = Writer().GetAddDirHash(et, tagTablePtr, dirName)
             -- make a union of tags & dirs (can set whole dirs, like MakerNotes)
             local allTags = { }
             for k, v in pairs(set) do allTags[k] = v end
@@ -1067,10 +1068,10 @@ function WriteExif.WriteExif(et, dirInfo, tagTablePtr)
                         -- now that we have the value, we can resolve the Condition to finally
                         -- determine whether we want to delete this tag or not
                         if mayDelete[oldID] and oldInfo and (#newTags == 0 or newTags[1] ~= oldID) then
-                            local nvHash = Writer.GetNewValueHash(et, oldInfo, dirName)
+                            local nvHash = Writer().GetNewValueHash(et, oldInfo, dirName)
                             if not nvHash and wrongDir then
                                 -- delete from wrong directory if necessary
-                                nvHash = Writer.GetNewValueHash(et, oldInfo, wrongDir)
+                                nvHash = Writer().GetNewValueHash(et, oldInfo, wrongDir)
                                 if nvHash then xDelete[oldID] = 1 end
                             end
                             if nvHash then
@@ -1204,7 +1205,7 @@ function WriteExif.WriteExif(et, dirInfo, tagTablePtr)
                                 -- must convert to binary for evaluating in Condition
                                 local fmt = tagInfo.Format or tagInfo.Writable
                                 if fmt then
-                                    val = Writer.WriteValue(val, fmt, tagInfo.Count)
+                                    val = Writer().WriteValue(val, fmt, tagInfo.Count)
                                     if val == nil then mayDelete[newID] = 1; goto continue_ti end
                                 end
                                 curInfo = et:GetTagInfo(tagTablePtr, newID, val, oldFormName, oldCount)
@@ -1237,13 +1238,13 @@ function WriteExif.WriteExif(et, dirInfo, tagTablePtr)
                             end
                         end
                         local nvHash
-                        if isNew >= 0 then nvHash = Writer.GetNewValueHash(et, curInfo, dirName) end
+                        if isNew >= 0 then nvHash = Writer().GetNewValueHash(et, curInfo, dirName) end
                         if not (nvHash or (mandatoryTbl and mandatoryTbl[newID] ~= nil and not perlTruthy(noMandatory))) then
                             if not wrongDir then noWrite = true; break end  -- GOTO !
                             -- delete stuff from the wrong directory if setting somewhere else
-                            nvHash = Writer.GetNewValueHash(et, curInfo, wrongDir)
+                            nvHash = Writer().GetNewValueHash(et, curInfo, wrongDir)
                             -- don't cross delete if not overwriting
-                            if not perlTruthy(Writer.IsOverwriting(et, nvHash)) then noWrite = true; break end  -- GOTO !
+                            if not perlTruthy(Writer().IsOverwriting(et, nvHash)) then noWrite = true; break end  -- GOTO !
                             -- don't cross delete if specifically deleting from the other directory
                             -- (Note: don't call GetValue() here because it shouldn't be called
                             --  if IsOverwriting returns < 0 -- eg. when shifting)
@@ -1273,7 +1274,7 @@ function WriteExif.WriteExif(et, dirInfo, tagTablePtr)
                     newInfo = set[newID]
                     newCount = newInfo.Count
                     local val, newVal
-                    local nvHash = Writer.GetNewValueHash(et, newInfo, dirName)
+                    local nvHash = Writer().GetNewValueHash(et, newInfo, dirName)
                     if isNew > 0 then
                         -- don't create new entry unless requested
                         if nvHash then
@@ -1285,7 +1286,7 @@ function WriteExif.WriteExif(et, dirInfo, tagTablePtr)
                                 isOverwriting = proc(et, nvHash, val, newValPt) -- luacheck: ignore 321 (upstream passes the undef $val)
                                 newVal = newValPt.value
                             else
-                                isOverwriting = Writer.IsOverwriting(et, nvHash)
+                                isOverwriting = Writer().IsOverwriting(et, nvHash)
                             end
                         else
                             if xDelete[newID] then goto continue_entry end       -- don't create if cross deleting
@@ -1307,7 +1308,7 @@ function WriteExif.WriteExif(et, dirInfo, tagTablePtr)
                         newFormat = formatNumber[newFormName]
                     elseif nvHash or xDelete[newID] then
                         if not nvHash then
-                            nvHash = Writer.GetNewValueHash(et, newInfo, wrongDir)
+                            nvHash = Writer().GetNewValueHash(et, newInfo, wrongDir)
                         end
                         -- read value
                         if length(oldValue) >= oldSize then
@@ -1344,12 +1345,12 @@ function WriteExif.WriteExif(et, dirInfo, tagTablePtr)
                             isOverwriting = proc(et, nvHash, val, newValPt)
                             newVal = newValPt.value
                         else
-                            isOverwriting = Writer.IsOverwriting(et, nvHash, val)
+                            isOverwriting = Writer().IsOverwriting(et, nvHash, val)
                         end
                     end
                     if perlTruthy(isOverwriting) then
                         repeat -- (port: `goto NoOverwrite` is noOverwrite = true + break)
-                            if newVal == nil then newVal = Writer.GetNewValue(et, nvHash) end
+                            if newVal == nil then newVal = Writer().GetNewValue(et, nvHash) end
                             -- value undefined if deleting this tag
                             -- (also delete tag if cross-deleting and this isn't a date/time shift)
                             if newVal == nil or (xDelete[newID] and nvHash.Shift == nil) then
@@ -1369,7 +1370,7 @@ function WriteExif.WriteExif(et, dirInfo, tagTablePtr)
                                 newCount = #vals
                             end
                             -- convert to binary format
-                            newValue = Writer.WriteValue(newVal, newFormName, newCount)
+                            newValue = Writer().WriteValue(newVal, newFormName, newCount)
                             if newValue == nil then
                                 et:Warn("Invalid value for " .. dirName .. ":" .. newInfo.Name)
                                 noOverwrite = true; break -- GOTO!
@@ -1453,7 +1454,7 @@ function WriteExif.WriteExif(et, dirInfo, tagTablePtr)
                         Fixup = Fixup:new(),
                     }
                     if newInfo.SubIFD then sourceDir.DirName = newInfo.Groups[1] end
-                    newValue = Writer.WriteDirectory(et, sourceDir, subTable)
+                    newValue = Writer().WriteDirectory(et, sourceDir, subTable)
                     -- only add new directory if it isn't empty
                     if not (newValue ~= nil and length(newValue) > 0) then goto continue_entry end
                     -- set the fixup start location
@@ -1556,7 +1557,7 @@ function WriteExif.WriteExif(et, dirInfo, tagTablePtr)
                     if isNew >= 0 and set[newID] ~= nil then
                         -- we are writing a whole new maker note block
                         -- --> add fixup information if necessary
-                        local nvHash = Writer.GetNewValueHash(et, newInfo, dirName)
+                        local nvHash = Writer().GetNewValueHash(et, newInfo, dirName)
                         if nvHash and nvHash.MAKER_NOTE_FIXUP then
                             -- must clone fixup because we will be shifting it
                             local makerFixup = nvHash.MAKER_NOTE_FIXUP:Clone()
@@ -1614,7 +1615,7 @@ function WriteExif.WriteExif(et, dirInfo, tagTablePtr)
                             subdirInfo.Fixup = Fixup:new()
                             -- rewrite maker notes
                             local changed = et.CHANGED
-                            subdir = Writer.WriteDirectory(et, subdirInfo, subTable, writeProc)
+                            subdir = Writer().WriteDirectory(et, subdirInfo, subTable, writeProc)
                             if changed == et.CHANGED and perlTruthy(subdirInfo.Fixup:IsEmpty()) then
                                 -- return original data if nothing changed and no fixups
                                 subdir = nil
@@ -1633,11 +1634,11 @@ function WriteExif.WriteExif(et, dirInfo, tagTablePtr)
                                 loc = 0
                             end
                             -- rewrite maker notes
-                            subdir = Writer.WriteDirectory(et, subdirInfo, subTable)
+                            subdir = Writer().WriteDirectory(et, subdirInfo, subTable)
                         elseif notIFD then
                             if writeProc then
                                 loc = 0
-                                subdir = Writer.WriteDirectory(et, subdirInfo, subTable)
+                                subdir = Writer().WriteDirectory(et, subdirInfo, subTable)
                             end
                         else
                             local msg = 'Maker notes could not be parsed'
@@ -1811,7 +1812,7 @@ function WriteExif.WriteExif(et, dirInfo, tagTablePtr)
                                         goto continue_entry -- don't write this directory
                                     end
                                 end
-                                local subdirData = Writer.WriteDirectory(et, subdirInfo, subTable, subdir.WriteProc)
+                                local subdirData = Writer().WriteDirectory(et, subdirInfo, subTable, subdir.WriteProc)
                                 if subdirData == nil then
                                     -- WriteDirectory should have issued an error, but check just in case
                                     if not et.VALUE.Error then et:Error("Error writing " .. subdirName) end
@@ -1920,7 +1921,7 @@ function WriteExif.WriteExif(et, dirInfo, tagTablePtr)
                         local subTable = ExifTool.GetTagTable(subdir.TagTable)
                         local oldOrder = ExifTool.GetByteOrder()
                         if subdir.ByteOrder then ExifTool.SetByteOrder(subdir.ByteOrder) end
-                        newValue = Writer.WriteDirectory(et, subdirInfo, subTable, subdir.WriteProc)
+                        newValue = Writer().WriteDirectory(et, subdirInfo, subTable, subdir.WriteProc)
                         ExifTool.SetByteOrder(oldOrder)
                         -- (for a value read from file $valueDataPt is \$oldValue, and a
                         --  WRITE_PROC that changes $$dirInfo{DataPt} in place changes
@@ -2035,7 +2036,7 @@ function WriteExif.WriteExif(et, dirInfo, tagTablePtr)
                             -- change to int32
                             newFormName = 'int32u'
                             newFormat = formatNumber[newFormName]
-                            newValue = Writer.WriteValue(perl.join(' ',vals), newFormName, newCount)
+                            newValue = Writer().WriteValue(perl.join(' ',vals), newFormName, newCount)
                             if newValue == nil then
                                 perl.warn("Internal error writing offsets for " .. newInfo.Name .. "\n")
                                 return nil
@@ -2158,7 +2159,7 @@ function WriteExif.WriteExif(et, dirInfo, tagTablePtr)
                     if mandatoryTbl[newID] ~= nil then
                         -- values must correspond to mandatory values
                         local form = newInfo.Format or newFormName
-                        local mandVal = Writer.WriteValue(mandatoryTbl[newID], form, newCount)
+                        local mandVal = Writer().WriteValue(mandatoryTbl[newID], form, newCount)
                         if mandVal ~= nil and mandVal == valPt() then
                             allMandatory = allMandatory + 1        -- count mandatory tags
                             break
@@ -2681,7 +2682,7 @@ function WriteExif.WriteExif(et, dirInfo, tagTablePtr)
                         et:Warn("ThumbnailImage runs outside EXIF data by " .. diff .. " bytes (truncated)",1)
                         -- set the size to the available data
                         size = size - diff
-                        if not Writer.WriteValue(size, formatStr, 1, newData, byteCountPos) then
+                        if not Writer().WriteValue(size, formatStr, 1, newData, byteCountPos) then
                             perl.warn('Internal error writing thumbnail size')
                         end
                         -- get the truncated image

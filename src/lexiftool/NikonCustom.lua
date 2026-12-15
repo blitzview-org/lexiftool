@@ -60,7 +60,7 @@
 --               entries but into another PrintConv hash, so it stays a plain
 --               table and `withButtonsCommonZ8Z9()` performs that one spread.
 --               Upstream's `CHECK_PROC => \&Image::ExifTool::CheckBinaryData`
---               is Writer.CheckBinaryData.
+--               is ExifTool.CheckBinaryData.
 --               Open wiring, not a finished state: upstream reaches these
 --               tables from `Nikon.pm`'s `ShotInfoNNN` tables, and of Nikon's
 --               135 tag tables only 12 are ported here, none of them a
@@ -71,7 +71,6 @@
 
 local ExifTool = require('lexiftool')
 local Exif = require('lexiftool.Exif')
-local Writer = require('lexiftool.Writer')
 local perl = require('lexiftool.perl')
 local matches = perl.matches
 local subst = perl.subst
@@ -427,8 +426,8 @@ local noYes = { [0] = 'No', [1] = 'Yes' }
 -- custom settings for the D80 (encrypted) - ref JD
 NikonCustom.SettingsD80 = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FIRST_ENTRY = 0,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
@@ -853,8 +852,8 @@ NikonCustom.SettingsD80 = {
 -- custom settings for the D40 (encrypted) - ref JD
 NikonCustom.SettingsD40 = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FIRST_ENTRY = 0,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
@@ -1066,8 +1065,8 @@ NikonCustom.SettingsD40 = {
 -- D90 custom settings (ref PH)
 NikonCustom.SettingsD90 = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FIRST_ENTRY = 0,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
@@ -1546,8 +1545,8 @@ NikonCustom.SettingsD90 = {
 -- D300 (ref JD) and D3 (ref 1/PH) custom settings
 NikonCustom.SettingsD3 = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FIRST_ENTRY = 0,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
@@ -2572,8 +2571,8 @@ NikonCustom.SettingsD3 = {
 -- D700 custom settings (ref 2)
 NikonCustom.SettingsD700 = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FIRST_ENTRY = 0,
     DATAMEMBER = { 16.1 },
@@ -3262,8 +3261,8 @@ NikonCustom.SettingsD700 = {
 -- D800 custom settings (ref PH)
 NikonCustom.SettingsD800 = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FIRST_ENTRY = 0,
     DATAMEMBER = { 23.1 },
@@ -3492,8 +3491,8 @@ NikonCustom.SettingsD800 = {
 -- D5 custom settings (ref 1)
 NikonCustom.SettingsD5 = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FIRST_ENTRY = 0,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
@@ -4564,8 +4563,8 @@ NikonCustom.SettingsD5 = {
 -- D500 custom settings (ref 1)
 NikonCustom.SettingsD500 = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FIRST_ENTRY = 0,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
@@ -5578,8 +5577,8 @@ NikonCustom.SettingsD500 = {
 -- D610 custom settings (ref forum6942)
 NikonCustom.SettingsD610 = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FIRST_ENTRY = 0,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
@@ -5822,8 +5821,8 @@ NikonCustom.SettingsD610 = {
 -- D810 custom settings (ref 1)
 NikonCustom.SettingsD810 = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FIRST_ENTRY = 0,
     DATAMEMBER = { 24.1 },
@@ -6694,8 +6693,8 @@ NikonCustom.SettingsD810 = {
 -- D850 custom settings (ref 1)
 NikonCustom.SettingsD850 = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FIRST_ENTRY = 0,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
@@ -7728,8 +7727,8 @@ NikonCustom.SettingsD850 = {
 -- D5000 custom settings (ref PH)
 NikonCustom.SettingsD5000 = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FIRST_ENTRY = 0,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
@@ -7952,8 +7951,8 @@ NikonCustom.SettingsD5000 = {
 -- D5100 custom settings (ref PH)
 NikonCustom.SettingsD5100 = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FIRST_ENTRY = 0,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
@@ -8166,8 +8165,8 @@ NikonCustom.SettingsD5100 = {
 -- D5200 custom settings (ref PH)
 NikonCustom.SettingsD5200 = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FIRST_ENTRY = 0,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
@@ -8396,8 +8395,8 @@ NikonCustom.SettingsD5200 = {
 -- D7000 custom settings (ref 2)
 NikonCustom.SettingsD7000 = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FIRST_ENTRY = 0,
     DATAMEMBER = { 23.1 },
@@ -9009,8 +9008,8 @@ NikonCustom.SettingsD7000 = {
 -- D4/D4S custom settings (ref 1, decoded from D4S)
 NikonCustom.SettingsD4 = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FIRST_ENTRY = 0,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
@@ -9956,8 +9955,8 @@ NikonCustom.SettingsD4 = {
 -- Z6III custom settings (ref 1)   #base at offset27 + 1255 (firmware 1.0.0)  #base at offset27 + 1167 (firmware 2.0.0)
 NikonCustom.SettingsZ6III = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FIRST_ENTRY = 0,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
@@ -10265,8 +10264,8 @@ NikonCustom.SettingsZ6III = {
 -- Z6III custom settings (ref 1)   #base at offset27 + 1167 (firmware 2.0.0)
 NikonCustom.SettingsZ6IIIv2 = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FIRST_ENTRY = 0,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
@@ -10284,8 +10283,8 @@ NikonCustom.SettingsZ6IIIv2 = {
 -- Z8 custom settings (ref 1)   #base at offset26 + 1195 (firmware 1.0.0)
 NikonCustom.SettingsZ8 = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     DATAMEMBER = { 185, 529 },
     WRITABLE = 1,
     FIRST_ENTRY = 0,
@@ -10708,8 +10707,8 @@ NikonCustom.SettingsZ8 = {
 -- Z9 custom settings (ref 1)   #base at offset26 + 1035 (firmware 1.0.0)
 NikonCustom.SettingsZ9 = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     DATAMEMBER = { 185, 529 },
     WRITABLE = 1,
     FIRST_ENTRY = 0,
@@ -11142,8 +11141,8 @@ NikonCustom.SettingsZ9 = {
 -- Z9 custom settings (ref 1)   #base at offset26 + 1095 (firmware 4.0)
 NikonCustom.SettingsZ9v4 = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     DATAMEMBER = { 185, 553 },
     WRITABLE = 1,
     FIRST_ENTRY = 0,

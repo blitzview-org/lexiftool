@@ -224,8 +224,8 @@ Microsoft.codePage = {
 -- tags written by Microsoft HDView (ref 1)
 Microsoft.Stitch = {
     PROCESS_PROC = require('lexiftool').ProcessBinaryData,
-    WRITE_PROC = function(...) return require('lexiftool.Writer').WriteBinaryData(...) end,
-    CHECK_PROC = function(...) return require('lexiftool.Writer').CheckBinaryData(...) end,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FORMAT = 'float',
     FIRST_ENTRY = 0,

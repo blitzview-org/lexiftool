@@ -15,7 +15,8 @@ local print = perl.print
 local length = perl.length
 local truthy = perl.truthy
 local ExifTool = require('lexiftool')
-local Writer = require('lexiftool.Writer')
+-- (Writer.pl's routines, loaded on first use like upstream's AUTOLOAD)
+local function Writer() return require('lexiftool.Writer') end
 
 local FotoStation = {}
 
@@ -83,8 +84,8 @@ end
 -- soft crop record
 FotoStation.SoftEdit = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = function(...) return require('lexiftool.Writer').WriteBinaryData(...) end,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FORMAT = 'int32s',
     FIRST_ENTRY = 0,
@@ -192,7 +193,7 @@ function FotoStation.ProcessFotoStation(et, dirInfo)
             })
             goto continue
         end
-        if Writer.IsGroupDeleted(et, 'FotoStation') then
+        if Writer().IsGroupDeleted(et, 'FotoStation') then
             if truthy(verbose) then print(out, "  Deleting FotoStation trailer\n") end
             verbose = 0     -- no more verbose messages after this
             et.CHANGED = (et.CHANGED or 0) + 1
@@ -214,11 +215,11 @@ function FotoStation.ProcessFotoStation(et, dirInfo)
                         Parent   = 'FotoStation',
                     }
                     local subTable = ExifTool.GetTagTable(tagInfo.SubDirectory.TagTable)
-                    newVal = Writer.WriteDirectory(et, subdirInfo, subTable)
+                    newVal = Writer().WriteDirectory(et, subdirInfo, subTable)
                 else
-                    local nvHash = Writer.GetNewValueHash(et, tagInfo)
-                    if Writer.IsOverwriting(et, nvHash) > 0 then
-                        newVal = Writer.GetNewValue(et, nvHash)
+                    local nvHash = Writer().GetNewValueHash(et, tagInfo)
+                    if Writer().IsOverwriting(et, nvHash) > 0 then
+                        newVal = Writer().GetNewValue(et, nvHash)
                         if newVal == nil then newVal = '' end
                         if perl.num(verbose) > 1 then
                             local len = length(newVal)

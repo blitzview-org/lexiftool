@@ -29,6 +29,9 @@
 --               ImageDataHash; the group deletion in SetNewValue keeps
 --               DEL_GROUP as upstream does (group names, '*', %delMore,
 --               exclusions with Replace => 2).
+--               GetAddDirHash's loop over the tag IDs runs in C
+--               (util.addDirScan of lexiftool.util; the Lua loop it runs in
+--               the comment there).
 --               The darwin branches (SetMacOSTags, the copy of the Mac OS
 --               resource fork in WriteInfo) as upstream; SetFileTime sets
 --               the times through the open file (utime on a filehandle,
@@ -83,7 +86,8 @@ local Writer = {}
 local ExifTool = require('lexiftool')
 local RandomAccess = require('lexiftool.RandomAccess')
 local carray = require('carray')
-local Shift = require('lexiftool.Shift')
+-- (Shift.pl: upstream requires it where a shift is checked or applied)
+local function Shift() return require('lexiftool.Shift') end
 local perl = require('lexiftool.perl')
 local print = perl.print
 local tsort = perl.tsort
@@ -102,8 +106,10 @@ local ucfirst = perl.ucfirst
 local sprintf = perl.sprintf
 local perlStr = perl.str
 local int, unshift = perl.int, perl.unshift
+local abs = perl.abs
 local perlTruthy = ExifTool.perlTruthy
 local Get16u, Get32u, Get32s = ExifTool.Get16u, ExifTool.Get32u, ExifTool.Get32s
+local addDirScan = require('lexiftool.util').addDirScan  -- (GetAddDirHash's loop)
 -- (upstream: use Image::ExifTool::TagLookup qw(FindTagInfo TagExists);
 --  loaded on first use here: the read path autoloads this file for Get64u &
 --  co., and must not pay the TagLookup load for that)
@@ -1155,7 +1161,7 @@ function Writer.SetNewValue(self, tag, value, opts)
                             -- add '+' or '-' prefix to indicate shift direction
                             val = (shift > 0 and '+' or '-') .. val
                             -- check the shift for validity
-                            local err2 = Shift.CheckShift(tagInfo.Shift, val)
+                            local err2 = Shift().CheckShift(tagInfo.Shift, val)
                             if err2 then
                                 err = err2 .. ' for ' .. wgrp1 .. ':' .. tag
                                 if perl.num(verbose) > 2 then print(out, err .. "\n") end
@@ -2991,7 +2997,7 @@ function Writer.WriteInfo(self, infile, outfile, outType)
             elseif type_ == 'EXIF' then
                 -- go through WriteDirectory so block writes, etc are handled
                 local tagTablePtr = ExifTool.GetTagTable('lexiftool.Exif.Main')
-                local buff = Writer.WriteDirectory(self, dirInfo, tagTablePtr, Writer.WriteTIFF)
+                local buff = Writer.WriteDirectory(self, dirInfo, tagTablePtr, ExifTool.WriteTIFF)
                 if buff ~= nil then
                     rtnVal = Writer.Write(outRef, buff) and 1 or -1
                 else
@@ -4044,11 +4050,11 @@ function Writer.InsertTagValues(self, line, foundTags, opt, docGrp, cache)
                 --  $val`; returns the error string or undef)
                 ShiftTime = function(...)
                     if select('#', ...) == 1 then
-                        local new, err = Shift.ShiftTime(evalVars._, (...))
+                        local new, err = Shift().ShiftTime(evalVars._, (...))
                         if new ~= nil then evalVars._ = new end
                         return err
                     end
-                    local new, err = Shift.ShiftTime(...)
+                    local new, err = Shift().ShiftTime(...)
                     if new ~= nil then perl.setArg(0, new) end
                     return err
                 end,
@@ -4443,7 +4449,7 @@ function Writer.IsOverwriting(self, nvHash, val)
             end
             shiftType = 'Number'  -- allow any number to be shifted
         end
-        local err = Shift.ApplyShift(self, shiftType, shift, val, nvHash)
+        local err = Shift().ApplyShift(self, shiftType, shift, val, nvHash)
         if err then
             self:Warn(err .. ' when shifting ' .. tagInfo.Name)
             return 0
@@ -4831,27 +4837,32 @@ function Writer.GetAddDirHash(self, tagTablePtr, parent)
     local editDirHash = { }
     local addDirs = self.ADD_DIRS
     local editDirs = self.EDIT_DIRS
-    for _, tagID in ipairs(ExifTool.TagTableKeys(tagTablePtr)) do
-        local infoArray = ExifTool.GetTagInfoList(tagTablePtr,tagID)
-        for _, tagInfo in ipairs(infoArray) do
-            if tagInfo.SubDirectory then
-                -- get name for this sub directory
-                -- (take directory name from SubDirectory DirName if it exists,
-                --  otherwise Group0 name of SubDirectory TagTable or tag Group1 name)
-                local dirName = tagInfo.SubDirectory.DirName
-                if not perlTruthy(dirName) then
-                    -- use tag name for directory name and save for next time
-                    dirName = tagInfo.Name
-                    tagInfo.SubDirectory.DirName = dirName
-                end
-                -- save this directory information if we are writing it
-                if perlTruthy(editDirs[dirName]) and editDirs[dirName] == parent then
-                    editDirHash[tagID] = tagInfo
-                    if perlTruthy(addDirs[dirName]) then addDirHash[tagID] = tagInfo end
-                end
-            end
-        end
-    end
+    -- (port: util.addDirScan of lexiftool.util, src/lexiftool/util.c, runs
+    --  exactly this loop in C: Exif::Main has several hundred tag IDs and is
+    --  scanned once per IFD written)
+    -- for _, tagID in ipairs(ExifTool.TagTableKeys(tagTablePtr)) do
+    --     local infoArray = ExifTool.GetTagInfoList(tagTablePtr,tagID)
+    --     for _, tagInfo in ipairs(infoArray) do
+    --         if tagInfo.SubDirectory then
+    --             -- get name for this sub directory
+    --             -- (take directory name from SubDirectory DirName if it exists,
+    --             --  otherwise Group0 name of SubDirectory TagTable or tag Group1 name)
+    --             local dirName = tagInfo.SubDirectory.DirName
+    --             if not perlTruthy(dirName) then
+    --                 -- use tag name for directory name and save for next time
+    --                 dirName = tagInfo.Name
+    --                 tagInfo.SubDirectory.DirName = dirName
+    --             end
+    --             -- save this directory information if we are writing it
+    --             if perlTruthy(editDirs[dirName]) and editDirs[dirName] == parent then
+    --                 editDirHash[tagID] = tagInfo
+    --                 if perlTruthy(addDirs[dirName]) then addDirHash[tagID] = tagInfo end
+    --             end
+    --         end
+    --     end
+    -- end
+    addDirScan(ExifTool.TagTableKeys(tagTablePtr), tagTablePtr, editDirs, addDirs, parent,
+               addDirHash, editDirHash, ExifTool.GetTagInfoList)
     return addDirHash, editDirHash  -- (both: Lua has no wantarray)
 end
 
@@ -4895,11 +4906,6 @@ function Writer.InitWriteDirs(self, fileType, preferredGroup, altGroup)
         if type(fileType) ~= 'table' then return end
         fileDirs = fileType
     end
-    -- FindTagInfo only resolves tags in LOADED tables, so make sure the EXIF
-    -- sub-directory tables are loaded before resolving the pending edits
-    -- (port addition: the write engine itself only loads them later)
-    ExifTool.GetTagTable('lexiftool.Exif.Main')
-    ExifTool.GetTagTable('lexiftool.GPS.Main')
     local tagInfoList = self.NEW_VALUE and Writer.GetNewTagInfoList(self) or { }
 
     -- save the preferred group
@@ -5147,7 +5153,7 @@ function Writer.WriteDirectory(self, dirInfo, tagTablePtr, writeProc)
             -- through WriteTIFF as the WriteProc (which happens if conditionally replacing
             -- the EXIF block and the condition fails), but we never want to do a block write
             -- in this case because the EXIF block would end up with two TIFF headers
-            if writeProc ~= Writer.WriteTIFF then break end
+            if writeProc ~= ExifTool.WriteTIFF then break end
         end
         if not perlTruthy(Writer.IsOverwriting(self, nvHash, dataPt or '')) then break end
         local verb = 'Writing'
@@ -6079,7 +6085,7 @@ function Writer.Rationalize(val, maxInt)
         end
         num, denom = n, d               -- save last good values
         local err = (n/d-val) / val     -- get error of this rational
-        if math.abs(err) < 1e-8 then break end -- all done if error is small
+        if abs(err) < 1e-8 then break end -- all done if error is small
         local int_ = int(frac)
         unshift(fracs, int_)
         frac = frac - int_
@@ -6802,7 +6808,7 @@ function Writer.WriteJPEG(self, dirInfo)
                     Parent  = 'APP1',
                 }
                 path[pn + 1] = 'APP1'
-                local buff = Writer.WriteDirectory(self, subdirInfo, tagTablePtr, Writer.WriteTIFF)
+                local buff = Writer.WriteDirectory(self, subdirInfo, tagTablePtr, ExifTool.WriteTIFF)
                 if buff ~= nil and perl.length(buff) > 0 then
                     if perl.length(buff) + perl.length(exifAPP1hdr) > maxSegmentLen then
                         if perlTruthy(self:Options('NoMultiExif')) then
@@ -7313,7 +7319,7 @@ function Writer.WriteJPEG(self, dirInfo)
                     }
                     -- write new EXIF data to memory
                     local tagTablePtr = ExifTool.GetTagTable('lexiftool.Exif.Main')
-                    local buff = Writer.WriteDirectory(self, subdirInfo, tagTablePtr, Writer.WriteTIFF)
+                    local buff = Writer.WriteDirectory(self, subdirInfo, tagTablePtr, ExifTool.WriteTIFF)
                     if buff ~= nil then
                         segDataPt = buff  -- free the old buffer
                     else
@@ -7591,7 +7597,7 @@ function Writer.WriteJPEG(self, dirInfo)
                     }
                     -- write new data to memory
                     local tagTablePtr = ExifTool.GetTagTable('lexiftool.Kodak.Meta')
-                    local buff = Writer.WriteDirectory(self, subdirInfo, tagTablePtr, Writer.WriteTIFF)
+                    local buff = Writer.WriteDirectory(self, subdirInfo, tagTablePtr, ExifTool.WriteTIFF)
                     if buff ~= nil then
                         -- update segment with new data
                         segDataPt = substr(segDataPt, 0, 6) .. buff
@@ -7905,8 +7911,6 @@ function Writer.CheckBinaryData(_self, tagInfo, valPtr)
     end
     return Writer.CheckValue(valPtr, format, count)
 end
-
-ExifTool.JFIF.Main.CHECK_PROC = Writer.CheckBinaryData
 
 --------------------------------------------------------------------------------
 -- Rename a file (with patch for Windows Unicode file names, and other problem)
@@ -8394,12 +8398,6 @@ function Writer.WriteBinaryData(self, dirInfo, tagTablePtr)
     return dataPt:tostring()
 end
 
--- (upstream %Image::ExifTool::JFIF::Main carries `WRITE_PROC =>
---  \&Image::ExifTool::WriteBinaryData` inline, but WriteBinaryData lives in
---  Writer.pl -- the module lexiftool.lua cannot require at load time without a
---  cycle.  So the table predeclares WRITE_PROC and it is filled in here, the
---  same shape conventions.md §2 prescribes for a forward-referenced proc.)
-ExifTool.JFIF.Main.WRITE_PROC = Writer.WriteBinaryData
 --------------------------------------------------------------------------------
 -- Write TIFF as a directory
 -- Inputs: 0) ExifTool object ref, 1) dirInfo ref, 2) tag table ref

@@ -33,7 +33,8 @@
 --------------------------------------------------------------------------------
 
 local ExifTool = require('lexiftool')   -- (upstream `package Image::ExifTool::PDF`, Image::ExifTool's subs)
-local Writer = require('lexiftool.Writer')
+-- (Writer.pl's routines, loaded on first use like upstream's AUTOLOAD)
+local function Writer() return require('lexiftool.Writer') end
 local perl = require('lexiftool.perl')
 local print = perl.print
 local length = perl.length
@@ -53,8 +54,8 @@ local chr, ord = perl.chr, perl.ord
 local int = perl.int
 local num = perl.num
 local truthy = perl.truthy
-local Write = Writer.Write
-local Tell = Writer.Tell
+local Write = ExifTool.Write
+local Tell = ExifTool.Tell
 local GetTagTable = ExifTool.GetTagTable
 
 local PDF = require('lexiftool.PDF')    -- (upstream `package Image::ExifTool::PDF`)
@@ -386,7 +387,7 @@ function WritePDF.WritePDF(et, dirInfo)
         do return 1 end
         ::continue::
     end
-    Writer.InitWriteDirs(et, pdfMap, 'XMP')
+    Writer().InitWriteDirs(et, pdfMap, 'XMP')
 
     -- copy file up to start of previous exiftool update or end of file
     -- (comment, startxref & EOF with 11-digit offsets and 2-byte newlines is 63 bytes)
@@ -400,7 +401,7 @@ function WritePDF.WritePDF(et, dirInfo)
     if m1 ~= nil then
         prevUpdate = num(m1)
         -- rewrite the file up to the original EOF
-        if not truthy(Writer.CopyBlock(raf, outfile, prevUpdate + et.PDFBase)) then rtn = -1 end
+        if not truthy(Writer().CopyBlock(raf, outfile, prevUpdate + et.PDFBase)) then rtn = -1 end
         -- verify that we are now at the start of an ExifTool update
         n, buff = raf:Read(length(beginComment))
         if not (truthy(n) and buff == beginComment) then
@@ -484,14 +485,14 @@ function WritePDF.WritePDF(et, dirInfo)
     RS = capture.newline
 
     -- rewrite PDF Info tags
-    local newTags = Writer.GetNewTagInfoHash(et, PDF.Info)
+    local newTags = Writer().GetNewTagInfoHash(et, PDF.Info)
     for _, tagID in ipairs(sort(keys(newTags))) do
         local tagInfo = newTags[tagID]
         if num(pdfVer) >= 2.0 and not tagInfo.PDF2 then
             if truthy(et:Warn('Writing PDF:' .. tagInfo.Name .. ' is deprecated for PDF 2.0 documents',2)) then goto continue end
         end
         do
-            local nvHash = Writer.GetNewValueHash(et, tagInfo)
+            local nvHash = Writer().GetNewValueHash(et, tagInfo)
             local vals, deleted = {}, nil
             local tag = tagInfo.Name
             local val = info[tag]
@@ -511,7 +512,7 @@ function WritePDF.WritePDF(et, dirInfo)
                     val = table.remove(oldVals, 1)
                 end
                 while true do
-                    if Writer.IsOverwriting(et, nvHash, val) > 0 then
+                    if Writer().IsOverwriting(et, nvHash, val) > 0 then
                         deleted = 1
                         et:VerboseValue('- PDF:' .. tag, val)
                         infoChanged = infoChanged + 1
@@ -598,7 +599,7 @@ function WritePDF.WritePDF(et, dirInfo)
     }
     local xmpTable = GetTagTable('lexiftool.XMP.Main')
     local oldChanged = et.CHANGED
-    local newXMP = Writer.WriteDirectory(et, xmpInfo, xmpTable)
+    local newXMP = Writer().WriteDirectory(et, xmpInfo, xmpTable)
     if newXMP == nil then newXMP = info.XMP and info.XMP.value or '' end
 
     -- WriteDirectory() will increment CHANGED erroneously if non-existent

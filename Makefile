@@ -486,7 +486,7 @@ capi-test-package:
 # it (run by LUA_BIN, so the bytecode is that version's) with the chunk
 # names of the final installation path (Geolocation.lua finds its .dat
 # through its chunk name) and the debug information kept (tracebacks,
-# perl.lua's Time::Local croak).
+# perl/time.lua's Time::Local croak).
 #   INSTALL_BYTECODE  1 (default) bytecode, 0 sources
 #   LUA_VERSION   the Lua installed for (5.4 or 5.5; default 5.5)
 #   LUA_PC        its pkg-config name (the first of lua<ver>, lua-<ver>,

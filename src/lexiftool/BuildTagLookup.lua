@@ -65,7 +65,8 @@ local BuildTagLookup = {}
 --  Port notes)
 
 local ExifTool = require('lexiftool')
-local Writer = require('lexiftool.Writer')
+-- (Writer.pl's routines, loaded on first use like upstream's AUTOLOAD)
+local function Writer() return require('lexiftool.Writer') end
 local Exif = require('lexiftool.Exif')
 local Shortcuts = require('lexiftool.Shortcuts')
 local HTML = require('lexiftool.HTML')
@@ -946,7 +947,7 @@ function BuildTagLookup.new(that) -- luacheck: ignore 212
     self.COUNT = count_h
     self.WRITE_PSEUDO = writePseudo
 
-    Writer.LoadAllTables()
+    Writer().LoadAllTables()
     local tableNames = perl.sort(allTablesKeys())
     -- add Shortcuts after other tables
     tableNames[#tableNames + 1] = 'Image::ExifTool::Shortcuts::Main'
@@ -1029,7 +1030,7 @@ function BuildTagLookup.new(that) -- luacheck: ignore 212
         end
         prtID = vars.ID_FMT
         if isXMP or isMatch(short, [[^(Shortcuts|ASF.*)$]]) or prtID and prtID == 'none' then noID = 1 end
-        if table_.WRITE_PROC and table_.WRITE_PROC == Writer.WriteBinaryData
+        if table_.WRITE_PROC and table_.WRITE_PROC == ExifTool.WriteBinaryData
             and not table_.CHECK_PROC
         then
             warn('Binary table ' .. tableName .. " doesn't have a CHECK_PROC\n")

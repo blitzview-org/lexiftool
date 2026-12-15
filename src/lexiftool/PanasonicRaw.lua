@@ -38,7 +38,8 @@ local ExifTool = require('lexiftool')
 local valueCondition = ExifTool.valueCondition
 local startBase = ExifTool.startBase
 local Exif = require('lexiftool.Exif')
-local Writer = require('lexiftool.Writer')
+-- (Writer.pl's routines, loaded on first use like upstream's AUTOLOAD)
+local function Writer() return require('lexiftool.Writer') end
 local RandomAccess = require('lexiftool.RandomAccess')
 local carray = require('carray')
 local perl = require('lexiftool.perl')
@@ -54,6 +55,7 @@ local str = perl.str
 local int = perl.int
 local hex = perl.hex
 local log = perl.log
+local abs = perl.abs
 local Get8u = ExifTool.Get8u
 local Get16u = ExifTool.Get16u
 local Set16u = ExifTool.Set16u
@@ -441,8 +443,8 @@ PanasonicRaw.Main = {
 -- (PanasonicRawVersion<200: Digilux 2)
 PanasonicRaw.WBInfo = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FORMAT = 'int16u',
     FIRST_ENTRY = 0,
@@ -467,8 +469,8 @@ PanasonicRaw.WBInfo = {
 -- (PanasonicRawVersion>=200: D-Lux2, D-Lux3, DMC-FZ18/FZ30/LX1/L10)
 PanasonicRaw.WBInfo2 = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FORMAT = 'int16u',
     FIRST_ENTRY = 0,
@@ -494,7 +496,7 @@ PanasonicRaw.WBInfo2 = {
 PanasonicRaw.DistortionInfo = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
-    CHECK_PROC = Writer.CheckBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     -- (don't make this family 0 MakerNotes because we don't want it to be a deletable group)
     GROUPS = { [0] = 'PanasonicRaw', [1] = 'PanasonicRaw', [2] = 'Image'},
     WRITABLE = 1,
@@ -632,7 +634,7 @@ PanasonicRaw.CameraIFD = {
         Name = 'ShutterSpeedValue',
         Writable = 'int16s',
         Priority = 0,
-        ValueConv = function(_self, val) if math.abs(val / 256) < 100 then return 2 ^ (-val / 256) end return 0 end,
+        ValueConv = function(_self, val) if abs(val / 256) < 100 then return 2 ^ (-val / 256) end return 0 end,
         ValueConvInv = function(_self, val) if num(val, '>') > 0 then return -256 * log(val) / log(2) end return -25600 end,
         PrintConv = function(_self, val) return Exif.PrintExposureTime(val) end,
         PrintConvInv = function(_self, val) return Exif.ConvertFraction(val) end,
@@ -799,7 +801,7 @@ PanasonicRaw.ProcessDistortionInfo = ProcessDistortionInfo
 -- Returns: updated distortion information or undef on error
 function WriteDistortionInfo(et, dirInfo, tagTablePtr)
     if not et then return 1 end  -- (allow dummy access)
-    local dat = Writer.WriteBinaryData(et, dirInfo, tagTablePtr)
+    local dat = Writer().WriteBinaryData(et, dirInfo, tagTablePtr)
     if dat ~= nil and length(dat) == 32 then
         -- fix checksums (ref 3)
         local buf = carray.new('char'):append(dat)
@@ -914,7 +916,7 @@ function WriteJpgFromRaw(et, dirInfo, _tagTablePtr)
     -- use a specialized map so we don't write XMP or IPTC (or other junk) into the JPEG
     local editDirs = et.EDIT_DIRS
     local addDirs = et.ADD_DIRS
-    Writer.InitWriteDirs(et, jpgFromRawMap)
+    Writer().InitWriteDirs(et, jpgFromRawMap)
     -- don't add XMP segment (IPTC won't get added because it is in Photoshop record)
     et.ADD_DIRS.XMP = nil
     local result = et:WriteJPEG(dirInfo2)

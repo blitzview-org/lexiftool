@@ -25,6 +25,8 @@ local matchesDyn = perl.matchesDyn
 local substr = perl.substr
 local length = perl.length
 local carray = require('carray')
+-- (Writer.pl's routines, loaded on first use like upstream's AUTOLOAD)
+local function Writer() return require('lexiftool.Writer') end
 
 local AFCP = {}
 
@@ -79,7 +81,6 @@ for the AFCP specification.
 -- - updates DirLen to trailer length
 -- - returns Fixup reference in dirInfo hash when writing
 function AFCP.ProcessAFCP(et, dirInfo)
-    local Writer = require('lexiftool.Writer')
     local raf = dirInfo.RAF
     local curPos = raf:Tell()
     local offset = dirInfo.Offset or 0    -- offset from end of file
@@ -194,7 +195,7 @@ function AFCP.ProcessAFCP(et, dirInfo)
                             Parent = 'AFCP',
                         }
                         local subTable = ExifTool.GetTagTable(tagInfo.SubDirectory.TagTable)
-                        local newDir = Writer.WriteDirectory(et, subdirInfo, subTable)
+                        local newDir = Writer().WriteDirectory(et, subdirInfo, subTable)
                         if newDir ~= nil then
                             size = length(newDir)
                             buff = newDir
@@ -219,13 +220,13 @@ function AFCP.ProcessAFCP(et, dirInfo)
             end
         end
         if outfile and length(dirBuff) > 0 then
-            local outPos = Writer.Tell(outfile)    -- get current outfile position
+            local outPos = Writer().Tell(outfile)    -- get current outfile position
             -- apply fixup to directory pointers
             local valPos = outPos + 12      -- start of value data
             fixup.Shift = fixup.Shift + valPos + length(dirBuff)
             fixup:ApplyFixup(dirBuff)
             -- write the AFCP header, directory, value data and EOF record (with zero checksums)
-            if not perlTruthy(Writer.Write(outfile, hdr, vers, ExifTool.Set16u(length(dirBuff)/12), ExifTool.Set32u(0),
+            if not perlTruthy(Writer().Write(outfile, hdr, vers, ExifTool.Set16u(length(dirBuff)/12), ExifTool.Set32u(0),
                   dirBuff, valBuff, hdr, ExifTool.Set32u(outPos), ExifTool.Set32u(0))) then rtnVal = -1 end
             -- complete fixup so the calling routine can apply further shifts
             fixup:AddFixup(length(dirBuff) + length(valBuff) + 4)

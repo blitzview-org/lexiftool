@@ -63,7 +63,11 @@
 --               offset perl.matches returns), %attrs/@attrs/%usedNS are
 --               attrs_h/attrs_a/usedNS_h next to the scalar $attrs/$usedNS,
 --               and an AttrProc hook returns its flag together with $prop
---               and $val, which upstream passes by reference.
+--               and $val, which upstream passes by reference.  Its search
+--               for the next element and its closing token, and one round
+--               of the attribute loop (the short-attribute branch), run in
+--               C (util.xmpElement, util.xmpAttr of lexiftool.util; the Lua
+--               lines they run in the comments there).
 --
 --               The three include files upstream compiles into this package
 --               have files of their own, as upstream:
@@ -149,6 +153,7 @@ local tconcat = table.concat
 local perl = require('lexiftool.perl')
 local ExifTool = require('lexiftool')
 local util = require('lexiftool.util')
+local xmpElement, xmpAttr = util.xmpElement, util.xmpAttr   -- (ParseXMPElement's scans)
 local substr = perl.substr
 local subst = perl.subst
 local matches = perl.matches
@@ -167,9 +172,9 @@ local pack, unpack = perl.pack, perl.unpack
 local tunpack = table.unpack
 local Exif = require('lexiftool.Exif')
 local GPS = require('lexiftool.GPS')
-local JPEG = require('lexiftool.JPEG')
 local lc, uc, ucfirst = perl.lc, perl.uc, perl.ucfirst
 local D = perl.D
+local abs, sqrt = perl.abs, perl.sqrt
 local XMP = {}
 
 -- ExifTool XMP version (mirror of $Image::ExifTool::XMP::VERSION)
@@ -2117,7 +2122,7 @@ XMP.tiff = xmpTableDefaults {
             while technically this is a list-type tag, for compatibility with its EXIF
             counterpart it is written and read as a simple string
         ]],
-        PrintConv = JPEG.yCbCrSubSampling,
+        PrintConv = ExifTool.JPEG.yCbCrSubSampling,
     },
     YCbCrPositioning = {
         Writable = 'integer',
@@ -2278,7 +2283,7 @@ XMP.exif = xmpTableDefaults {
         Writable = 'rational',
         ValueConv = function(_self, val)
             val = perl.num(val)
-            return math.abs(val) < 100 and (1 / (2 ^ val)) or 0
+            return abs(val) < 100 and (1 / (2 ^ val)) or 0
         end,
         PrintConv = function(_self, val) return require('lexiftool.Exif').PrintExposureTime(val) end,
         ValueConvInv = function(_self, val)
@@ -2290,7 +2295,7 @@ XMP.exif = xmpTableDefaults {
     },
     ApertureValue = {
         Writable = 'rational',
-        ValueConv = function(_self, val) return math.sqrt(2) ^ perl.num(val, '**') end,
+        ValueConv = function(_self, val) return sqrt(2) ^ perl.num(val, '**') end,
         PrintConv = function(_self, val) return sprintf('%.1f', val) end,
         ValueConvInv = function(_self, val)
             val = perl.num(val)
@@ -2309,7 +2314,7 @@ XMP.exif = xmpTableDefaults {
     MaxApertureValue = {
         Groups = { [2] = 'Camera' },
         Writable = 'rational',
-        ValueConv = function(_self, val) return math.sqrt(2) ^ perl.num(val, '**') end,
+        ValueConv = function(_self, val) return sqrt(2) ^ perl.num(val, '**') end,
         PrintConv = function(_self, val) return sprintf('%.1f', val) end,
         ValueConvInv = function(_self, val)
             val = perl.num(val)
@@ -4192,75 +4197,86 @@ function XMP.ParseXMPElement(et, tagTablePtr, dataPt, start, end_, propList, bla
         if pos > end_ - 4 then break end
         -- reset nodeID before processing each element
         local nodeID = oldNodeID; blankInfo.NodeID = nodeID
-        -- find start of next element, skipping over "<![CDATA[xxx]]>" sections
-        local c1, c2, c3, c4
-        c1, c2, c3, c4, pos = matches(dataPt, [[<([?/]?)([-\w:.\x80-\xff]+|!--)([^>]*)>|(<!\[CDATA\[)]], pos)
-        if pos == nil or pos > end_ then break end
-        -- (the only reason we match '<[?/]' is to keep from scanning past the
-        --  "<?xpacket end..." terminator or other closing token, so
-        if truthy(c1) then goto nextElement end
-        if c4 then -- skip CDATA
-            local _, p = matches(dataPt, [[\]\]>]], pos)
-            if p and p <= end_ then pos = p; goto nextElement end
-            err = 'Missing CDATA terminator'
-            goto lastElement
-        end
-        local prop, attrs = c2, c3
-        -- skip comments
-        if prop == '!--' then
-            if isMatch(attrs, [[--$]]) then goto nextElement end
-            local _, p = matches(dataPt, [[-->]], pos)
-            if p then pos = p; goto nextElement end
+        -- (port: util.xmpElement of lexiftool.util, src/lexiftool/util.c, runs
+        --  exactly these lines in C, the regex matches spelled out on the bytes:
+        --  per element and nesting level they searched the rest of the XMP.
+        --  Nothing comes back for the `break`, false and the message for an
+        --  error)
+        -- -- find start of next element, skipping over "<![CDATA[xxx]]>" sections
+        -- local c1, c2, c3, c4
+        -- c1, c2, c3, c4, pos = matches(dataPt, [[<([?/]?)([-\w:.\x80-\xff]+|!--)([^>]*)>|(<!\[CDATA\[)]], pos)
+        -- if pos == nil or pos > end_ then break end
+        -- -- (the only reason we match '<[?/]' is to keep from scanning past the
+        -- --  "<?xpacket end..." terminator or other closing token, so
+        -- if truthy(c1) then goto nextElement end
+        -- if c4 then -- skip CDATA
+        --     local _, p = matches(dataPt, [[\]\]>]], pos)
+        --     if p and p <= end_ then pos = p; goto nextElement end
+        --     err = 'Missing CDATA terminator'
+        --     goto lastElement
+        -- end
+        -- local prop, attrs = c2, c3
+        -- -- skip comments
+        -- if prop == '!--' then
+        --     if isMatch(attrs, [[--$]]) then goto nextElement end
+        --     local _, p = matches(dataPt, [[-->]], pos)
+        --     if p then pos = p; goto nextElement end
+        --     break
+        -- end
+        -- local valStart = pos
+        -- local valEnd, wasComment, n
+        -- -- only look for closing token if this is not an empty element
+        -- -- (empty elements end with '/', eg. <a:b/>)
+        -- attrs, n = substN(attrs, [[\/$]], '')
+        -- if not n then
+        --     local nesting = 1
+        --     while true do
+        -- -- this match fails with perl 5.6.2 (perl bug!), but it works without
+        -- -- the '(.*?)', so we must do it differently...
+        -- --                $$dataPt =~ m/(.*?)<\/$prop>/sg or last Element;
+        -- --                my $val2 = $1;
+        --         -- find next matching closing token, or the next opening token
+        --         -- of a nested same-named element
+        --         local d1, d2, d3, d4, d5
+        --         d1, d2, d3, d4, d5, pos = matchesDyn(dataPt, '(?s)<(?:(/?)' .. quotemeta(prop) ..
+        --             [[([-\w:.\x80-\xff]*)(.*?(/?))>|(!\[CDATA\[|!--))]], pos)
+        --         if pos == nil or pos > end_ then
+        --             err = 'XMP format error (no closing tag for ' .. prop .. ')'
+        --             goto lastElement
+        --         end
+        --         if d5 then -- find end of CDATA or comment section
+        --             local _, p
+        --             if d5 == '![CDATA[' then
+        --                 _, p = matches(dataPt, [[\]\]>]], pos)
+        --                 if p and p <= end_ then pos = p; goto nextClose end
+        --                 err = 'Missing CDATA terminator'
+        --                 goto lastElement
+        --             else
+        --                 _, p = matches(dataPt, [[-->]], pos)
+        --                 if p and p <= end_ then pos = p; wasComment = 1; goto nextClose end
+        --                 err = 'Missing comment terminator'
+        --                 goto lastElement
+        --             end
+        --         end
+        --         if truthy(d2) then goto nextClose end -- ignore opening properties with different names
+        --         if truthy(d1) then
+        --             nesting = nesting - 1
+        --             if nesting ~= 0 then goto nextClose end
+        --             valEnd = pos - length(prop) - length(d3) - 3
+        --             break   -- this element is complete
+        --         end
+        --         -- this is a nested opening token (or empty element)
+        --         if not truthy(d4) then nesting = nesting + 1 end
+        --         ::nextClose::
+        --     end
+        -- else
+        --     valEnd = valStart
+        -- end
+        local prop, attrs, valStart, valEnd, wasComment
+        prop, attrs, valStart, valEnd, wasComment, pos = xmpElement(dataPt, pos, end_)
+        if not prop then
+            if prop == false then err = attrs; goto lastElement end
             break
-        end
-        local valStart = pos
-        local valEnd, wasComment, n
-        -- only look for closing token if this is not an empty element
-        -- (empty elements end with '/', eg. <a:b/>)
-        attrs, n = substN(attrs, [[\/$]], '')
-        if not n then
-            local nesting = 1
-            while true do
--- this match fails with perl 5.6.2 (perl bug!), but it works without
--- the '(.*?)', so we must do it differently...
---                $$dataPt =~ m/(.*?)<\/$prop>/sg or last Element;
---                my $val2 = $1;
-                -- find next matching closing token, or the next opening token
-                -- of a nested same-named element
-                local d1, d2, d3, d4, d5
-                d1, d2, d3, d4, d5, pos = matchesDyn(dataPt, '(?s)<(?:(/?)' .. quotemeta(prop) ..
-                    [[([-\w:.\x80-\xff]*)(.*?(/?))>|(!\[CDATA\[|!--))]], pos)
-                if pos == nil or pos > end_ then
-                    err = 'XMP format error (no closing tag for ' .. prop .. ')'
-                    goto lastElement
-                end
-                if d5 then -- find end of CDATA or comment section
-                    local _, p
-                    if d5 == '![CDATA[' then
-                        _, p = matches(dataPt, [[\]\]>]], pos)
-                        if p and p <= end_ then pos = p; goto nextClose end
-                        err = 'Missing CDATA terminator'
-                        goto lastElement
-                    else
-                        _, p = matches(dataPt, [[-->]], pos)
-                        if p and p <= end_ then pos = p; wasComment = 1; goto nextClose end
-                        err = 'Missing comment terminator'
-                        goto lastElement
-                    end
-                end
-                if truthy(d2) then goto nextClose end -- ignore opening properties with different names
-                if truthy(d1) then
-                    nesting = nesting - 1
-                    if nesting ~= 0 then goto nextClose end
-                    valEnd = pos - length(prop) - length(d3) - 3
-                    break   -- this element is complete
-                end
-                -- this is a nested opening token (or empty element)
-                if not truthy(d4) then nesting = nesting + 1 end
-                ::nextClose::
-            end
-        else
-            valEnd = valStart
         end
         start = pos         -- start from here the next time around
 
@@ -4286,10 +4302,20 @@ function XMP.ParseXMPElement(et, tagTablePtr, dataPt, start, end_, propList, bla
 -- this may hang Perl v5.26.3 (but not v5.18.4) if there is lots of garbage in the XMP [patched in 13.23]
 --        while ($attrs =~ /(\S+?)\s*=\s*(['"])/g) {
         while true do
-            local attr, quote
+            local attr, quote, val
             if length(attrs) < 2000 then -- (do it the easy way if attributes aren't stupid long)
-                attr, quote, attrsPos = matches(attrs, [[(\S+?)\s*=\s*(['"])]], attrsPos)
-                if not attrsPos then break end
+                -- (port: util.xmpAttr of lexiftool.util runs these lines in C;
+                --  the last four, after the if upstream, are part of each
+                --  branch here)
+                -- attr, quote, attrsPos = matches(attrs, [[(\S+?)\s*=\s*(['"])]], attrsPos)
+                -- if not attrsPos then break end
+                -- local p0 = attrsPos
+                -- local _
+                -- _, attrsPos = matchesDyn(attrs, quote, attrsPos)
+                -- if not attrsPos then break end
+                -- val = substr(attrs, p0, attrsPos-p0-1)
+                attr, val, attrsPos = xmpAttr(attrs, attrsPos)
+                if not attr then break end
             else
                 -- 13.23 patch to avoid capturing tons of garbage if XMP is corrupted
                 quote, attrsPos = matches(attrs, [[=\s*(['"])]], attrsPos)
@@ -4301,12 +4327,12 @@ function XMP.ParseXMPElement(et, tagTablePtr, dataPt, start, end_, propList, bla
                 --  try every start of the window with backtracking)
                 attr = attrBeforeQuote(tmp, quote)
                 if attr == nil then break end
+                local p0 = attrsPos
+                local _
+                _, attrsPos = matchesDyn(attrs, quote, attrsPos)
+                if not attrsPos then break end
+                val = substr(attrs, p0, attrsPos-p0-1)
             end
-            local p0 = attrsPos
-            local _
-            _, attrsPos = matchesDyn(attrs, quote, attrsPos)
-            if not attrsPos then break end
-            local val = substr(attrs, p0, attrsPos-p0-1)
             -- handle namespace prefixes (defined by xmlns:PREFIX, or used with PREFIX:tag)
             local a1 = matches(attr, [[(.*?):]])
             if a1 then

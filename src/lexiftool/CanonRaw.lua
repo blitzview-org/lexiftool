@@ -33,6 +33,7 @@ local isMatch = perl.isMatch
 local isMatchDyn = perl.isMatchDyn
 local subst = perl.subst
 local str = perl.str
+local abs = perl.abs
 
 local CanonRaw = {}
 
@@ -432,8 +433,8 @@ CanonRaw.Main = {
 -- Canon binary data blocks
 CanonRaw.MakeModel = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = function(...) return require('lexiftool.Writer').WriteBinaryData(...) end,
-    CHECK_PROC = function(...) return require('lexiftool.Writer').CheckBinaryData(...) end,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     DATAMEMBER = { 0, 6 }, -- indices of data members to extract when writing
     WRITABLE = 1,
     FORMAT = 'string',
@@ -457,8 +458,8 @@ CanonRaw.MakeModel = {
 
 CanonRaw.TimeStamp = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = function(...) return require('lexiftool.Writer').WriteBinaryData(...) end,
-    CHECK_PROC = function(...) return require('lexiftool.Writer').CheckBinaryData(...) end,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FORMAT = 'int32u',
     FIRST_ENTRY = 0,
@@ -486,8 +487,8 @@ CanonRaw.TimeStamp = {
 
 CanonRaw.ImageFormat = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = function(...) return require('lexiftool.Writer').WriteBinaryData(...) end,
-    CHECK_PROC = function(...) return require('lexiftool.Writer').CheckBinaryData(...) end,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FORMAT = 'int32u',
     FIRST_ENTRY = 0,
@@ -510,8 +511,8 @@ CanonRaw.ImageFormat = {
 
 CanonRaw.RawJpgInfo = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = function(...) return require('lexiftool.Writer').WriteBinaryData(...) end,
-    CHECK_PROC = function(...) return require('lexiftool.Writer').CheckBinaryData(...) end,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FORMAT = 'int16u',
     FIRST_ENTRY = 1,
@@ -540,8 +541,8 @@ CanonRaw.RawJpgInfo = {
 
 CanonRaw.FlashInfo = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = function(...) return require('lexiftool.Writer').WriteBinaryData(...) end,
-    CHECK_PROC = function(...) return require('lexiftool.Writer').CheckBinaryData(...) end,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FORMAT = 'float',
     FIRST_ENTRY = 0,
@@ -552,8 +553,8 @@ CanonRaw.FlashInfo = {
 
 CanonRaw.ExposureInfo = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = function(...) return require('lexiftool.Writer').WriteBinaryData(...) end,
-    CHECK_PROC = function(...) return require('lexiftool.Writer').CheckBinaryData(...) end,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FORMAT = 'float',
     FIRST_ENTRY = 0,
@@ -561,7 +562,7 @@ CanonRaw.ExposureInfo = {
     [0] = 'ExposureCompensation',
     [1] = {
         Name = 'ShutterSpeedValue',
-        ValueConv = function(_self, val) return math.abs(perl.num(val)) < 100 and 1 / (2 ^ val) or 0 end,
+        ValueConv = function(_self, val) return abs(perl.num(val)) < 100 and 1 / (2 ^ val) or 0 end,
         ValueConvInv = function(_self, val) return perl.num(val, '>') > 0 and -perl.log(val) / perl.log(2) or -100 end,
         PrintConv = function(_self, val) return require('lexiftool.Exif').PrintExposureTime(val) end,
         PrintConvInv = function(_self, val) return require('lexiftool.Exif').ConvertFraction(val) end,
@@ -577,8 +578,8 @@ CanonRaw.ExposureInfo = {
 
 CanonRaw.ImageInfo = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = function(...) return require('lexiftool.Writer').WriteBinaryData(...) end,
-    CHECK_PROC = function(...) return require('lexiftool.Writer').CheckBinaryData(...) end,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     FORMAT = 'int32u',
     FIRST_ENTRY = 0,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Image' },
@@ -603,8 +604,8 @@ CanonRaw.ImageInfo = {
 -- ref 4
 CanonRaw.DecoderTable = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = function(...) return require('lexiftool.Writer').WriteBinaryData(...) end,
-    CHECK_PROC = function(...) return require('lexiftool.Writer').CheckBinaryData(...) end,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
     FORMAT = 'int32u',
     FIRST_ENTRY = 0,
@@ -616,8 +617,8 @@ CanonRaw.DecoderTable = {
 -- ref 1/4
 CanonRaw.WhiteSample = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = function(...) return require('lexiftool.Writer').WriteBinaryData(...) end,
-    CHECK_PROC = function(...) return require('lexiftool.Writer').CheckBinaryData(...) end,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
     FORMAT = 'int16u',
     FIRST_ENTRY = 1,

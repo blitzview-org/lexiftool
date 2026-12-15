@@ -966,8 +966,8 @@ Sigma.Main = {
 -- WB settings (ref IB)
 Sigma.WBSettings = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = function(...) return require('lexiftool.Writer').WriteBinaryData(...) end,
-    CHECK_PROC = function(...) return require('lexiftool.Writer').CheckBinaryData(...) end,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FORMAT = 'float',
     GROUPS = { [0] = 'MakerNotes', [2] = 'Image' },
@@ -986,8 +986,8 @@ Sigma.WBSettings = {
 -- WB settings (ref IB)
 Sigma.WBSettings2 = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = function(...) return require('lexiftool.Writer').WriteBinaryData(...) end,
-    CHECK_PROC = function(...) return require('lexiftool.Writer').CheckBinaryData(...) end,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     FORMAT = 'float',
     GROUPS = { [0] = 'MakerNotes', [2] = 'Image' },

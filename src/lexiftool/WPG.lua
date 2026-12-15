@@ -17,6 +17,7 @@ local ExifTool = require('lexiftool')
 local perl = require('lexiftool.perl')
 local sprintf, split, hget, ord, unpack = perl.sprintf, perl.split, perl.hget, perl.ord, perl.unpack
 local isMatch, perlTruthy = perl.isMatch, perl.truthy
+local abs = perl.abs
 local GetTagTable, SetByteOrder, Get32u, ReadValue = ExifTool.GetTagTable, ExifTool.SetByteOrder, ExifTool.Get32u, ExifTool.ReadValue
 
 local WPG = {}
@@ -248,8 +249,8 @@ function WPG.ProcessWPG(et, dirInfo)
                     end
                     if err == nil then
                         local x1,y1,x2,y2 = table.unpack(ReadValue(buff, 13, format, 4, len-13, nil, true))
-                        w = math.abs(x2 - x1)
-                        h = math.abs(y2 - y1)
+                        w = abs(x2 - x1)
+                        h = abs(y2 - y1)
                     end
                 end
                 if err ~= nil then

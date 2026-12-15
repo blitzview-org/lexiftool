@@ -45,12 +45,7 @@ local Get64u = ExifTool.Get64u
 
 local GM = {}
 
--- Perl `int()` truncates toward zero (unlike Lua's math.floor, which rounds
--- down for negative values)
-local function int(v)
-    if v >= 0 then return math.floor(v) end
-    return math.ceil(v)
-end
+local int = perl.int
 
 -- rename some units strings
 local convertUnits = {

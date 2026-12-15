@@ -50,6 +50,7 @@ local perlStr = require('lexiftool.perl').str
 local print = require('lexiftool.perl').print
 local uc = require('lexiftool.perl').uc
 local perlNum = require('lexiftool.perl').num
+local abs = require('lexiftool.perl').abs
 
 local MakerNotes = {}
 
@@ -1496,7 +1497,7 @@ function MakerNotes.FixBase(et, dirInfo)
             elseif gap >= ifdLen then
                 -- ignore previous minimum if we took a jump to near the expected value
                 -- (some values can be stored before the IFD)
-                if math.abs(valPtr - expected) <= 4 then minPt = valPtr end
+                if abs(valPtr - expected) <= 4 then minPt = valPtr end
             end
             -- an offset less than 12 is surely garbage, so ignore it
             if minPt < 12 then minPt = valPtr end

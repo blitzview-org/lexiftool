@@ -33,7 +33,7 @@
 --               artifacts: the `sub X($$$);` predeclarations become `false`
 --               PROCESS_PROC placeholders assigned at the bottom; the
 --               `%faceCategories` spread is a `spread` copy per tag;
---               CHECK_PROC => CheckBinaryData is Writer.CheckBinaryData;
+--               CHECK_PROC => CheckBinaryData is ExifTool.CheckBinaryData;
 --               WriteRAF patches its header as a carray (Set32u in place)
 --               and hands WriteJPEG the scalar-reference box
 --               `{ value = <carray> }` for `\$outJpeg`.
@@ -44,7 +44,8 @@
 
 local ExifTool = require('lexiftool')
 local valueCondition = ExifTool.valueCondition
-local Writer = require('lexiftool.Writer')
+-- (Writer.pl's routines, loaded on first use like upstream's AUTOLOAD)
+local function Writer() return require('lexiftool.Writer') end
 local Exif = require('lexiftool.Exif')
 local RandomAccess = require('lexiftool.RandomAccess')
 local perl = require('lexiftool.perl')
@@ -68,6 +69,7 @@ local num = perl.num
 local int = perl.int
 local str = perl.str
 local truthy = perl.truthy
+local exp = perl.exp
 local Get16u = ExifTool.Get16u
 local Get32u = ExifTool.Get32u
 local Get64u = ExifTool.Get64u
@@ -89,7 +91,7 @@ local function spread(hash)
     end
 end
 
-local Write = Writer.Write
+local Write = ExifTool.Write
 
 -- the following firmware version numbers have been tested for writing:
 -- (as of ExifTool 11.70, this lookup is no longer used if the version number is numerical)
@@ -1097,8 +1099,8 @@ FujiFilm.Main = {
 -- Focus Priority settings, tag 0x102b (X-T3, ref forum 9607)
 FujiFilm.PrioritySettings = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
     FORMAT = 'int16u',
     WRITABLE = 1,
@@ -1123,8 +1125,8 @@ FujiFilm.PrioritySettings = {
 -- Focus settings, tag 0x102d (X-T3, ref forum 9607)
 FujiFilm.FocusSettings = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
     FORMAT = 'int32u',
     WRITABLE = 1,
@@ -1184,8 +1186,8 @@ FujiFilm.FocusSettings = {
 -- AF-C settings, tag 0x102e (ref forum 9607)
 FujiFilm.AFCSettings = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
     FORMAT = 'int32u',
     WRITABLE = 1,
@@ -1229,8 +1231,8 @@ FujiFilm.AFCSettings = {
 -- DriveMode settings, tag 0x1103 (X-T3, ref forum 9607)
 FujiFilm.DriveSettings = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
     FORMAT = 'int32u',
     WRITABLE = 1,
@@ -1497,7 +1499,7 @@ FujiFilm.RAF = {
         Name = 'RelativeExposure',
         Format = 'rational32s',
         ValueConv = function(_self, val) return log(val) / log(2) end,
-        ValueConvInv = function(_self, val) return math.exp(val * log(2)) end,
+        ValueConvInv = function(_self, val) return exp(val * log(2)) end,
         PrintConv = function(_self, val) if truthy(val) then return sprintf('%+.1f', val) end return 0 end,
         PrintConvInv = function(_self, val) return val end,
     },
@@ -1918,7 +1920,7 @@ function FujiFilm.WriteRAF(et, dirInfo)
         end
     end
     -- use same write directories as JPEG
-    Writer.InitWriteDirs(et, 'JPEG')
+    Writer().InitWriteDirs(et, 'JPEG')
     -- rewrite the embedded JPEG in memory
     -- (`\$outJpeg` is the box { value = <carray> }, doc/perl-facade.md §4)
     outJpeg = carray.new('char')

@@ -25,6 +25,7 @@ local length = perl.length
 local split, join = perl.split, perl.join
 local matches, findAll, eachMatch = perl.matches, perl.findAll, perl.eachMatch
 local subst, substN, substDyn = perl.subst, perl.substN, perl.substDyn
+local abs = perl.abs
 
 local GPS = {}
 
@@ -447,7 +448,7 @@ GPS.Composite = {
         ValueConv = function(_self, val)
             for _, i in ipairs({ 0, 2 }) do
                 if val[i] ~= nil and ExifTool.IsFloat(val[i]) and val[i + 1] ~= nil then
-                    if perlTruthy(val[i + 1]) then return -math.abs(perl.num(val[i])) end
+                    if perlTruthy(val[i + 1]) then return -abs(perl.num(val[i])) end
                     return val[i]
                 end
             end
@@ -561,7 +562,7 @@ function GPS.ToDMS(et, val, doPrintConv, ref)
             if val < 0 then neg = 1 end
             doPrintConv = 0
         end
-        val = math.abs(perl.num(val, 'abs'))
+        val = abs(val)
         ref = ''
     end
     if perlTruthy(doPrintConv) then

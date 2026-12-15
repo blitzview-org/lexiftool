@@ -16,7 +16,6 @@
 local ExifTool = require('lexiftool')
 local valueCondition = ExifTool.valueCondition
 local startBase = ExifTool.startBase
-local Writer = require('lexiftool.Writer')
 local matches = require('lexiftool.perl').matches
 local sprintf = require('lexiftool.perl').sprintf
 local str = require('lexiftool.perl').str
@@ -235,8 +234,8 @@ Sanyo.Main = {
 -- face detection information (ref PH)
 Sanyo.FaceInfo = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Image' },
     WRITABLE = 1,
     FORMAT = 'int32u',

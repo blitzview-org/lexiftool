@@ -3579,7 +3579,7 @@ static int sys_gettimeofday(lua_State* L) {
  * the collector frees it whatever happens. Same results as getpwuid and
  * the others. Windows has no POSIX user/group database and Perl does not
  * implement these there either (the port's callers already expect nil,
- * see perl.lua).
+ * see perl/os.lua).
  */
 #define R_BUFFER_MAX ((size_t)1 << 24)
 static char* r_buffer(lua_State* L, int sizeName, size_t* size) {
@@ -3643,7 +3643,7 @@ static int sys_getgrnam(lua_State* L) {
 
 /* Cwd::abs_path's realpath(3): resolves ".", ".." *and* symlinks (unlike
  * Windows, where NTFS reparse points mostly aren't; Cwd.pm does not
- * resolve them there either, so perl.lua's Windows fallback -- plain "."/
+ * resolve them there either, so perl/os.lua's Windows fallback -- plain "."/
  * ".." normalization, no symlink resolution -- already matches). The
  * realpath(path, NULL) form mallocs the result buffer itself (POSIX.1-2008,
  * glibc and the BSD/Darwin libc both have it), so there is no PATH_MAX

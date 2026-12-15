@@ -26,7 +26,8 @@
 --------------------------------------------------------------------------------
 
 local ExifTool = require('lexiftool')   -- (upstream `use Image::ExifTool qw(:DataAccess :Utils)`)
-local Writer = require('lexiftool.Writer')
+-- (Writer.pl's routines, loaded on first use like upstream's AUTOLOAD)
+local function Writer() return require('lexiftool.Writer') end
 local perl = require('lexiftool.perl')
 local length = perl.length
 local substr = perl.substr
@@ -39,7 +40,7 @@ local Get16u, Get32u = ExifTool.Get16u, ExifTool.Get32u
 local Set32u = ExifTool.Set32u
 local SetByteOrder = ExifTool.SetByteOrder
 local GetTagTable = ExifTool.GetTagTable
-local Write = Writer.Write
+local Write = ExifTool.Write
 
 local RIFF = require('lexiftool.RIFF')  -- (upstream `package Image::ExifTool::RIFF`)
 local WriteRIFF = {}
@@ -106,7 +107,7 @@ function WriteRIFF.WriteRIFF(et, dirInfo)
 
         -- determine which directories we must write for this file type
         if pass > 0 then et:Options('Verbose', 0) end   -- (avoid duplicate Verbose options here)
-        Writer.InitWriteDirs(et, webpMap)
+        Writer().InitWriteDirs(et, webpMap)
         local addDirs = et.ADD_DIRS
         local editDirs = et.EDIT_DIRS
         if addDirs.EXIF then addDirs.IFD0 = 'EXIF' end -- set flag to add IFD0 if adding EXIF (don't ask)
@@ -266,8 +267,8 @@ function WriteRIFF.WriteRIFF(et, dirInfo)
                             end
                             local tagTablePtr = GetTagTable('lexiftool.' .. tblName[dir] .. '.Main')
                             -- (override writeProc for EXIF because it has the TIFF header)
-                            local writeProc = dir == 'EXIF' and Writer.WriteTIFF or nil
-                            dirDat[dir] = Writer.WriteDirectory(et, subdirInfo, tagTablePtr, writeProc)
+                            local writeProc = dir == 'EXIF' and ExifTool.WriteTIFF or nil
+                            dirDat[dir] = Writer().WriteDirectory(et, subdirInfo, tagTablePtr, writeProc)
                         end
                         addDirs[dir] = nil -- (don't try to add again)
                         if dirDat[dir] ~= nil then

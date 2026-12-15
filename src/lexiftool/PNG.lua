@@ -53,8 +53,9 @@
 --------------------------------------------------------------------------------
 
 local ExifTool = require('lexiftool')
-local Writer = require('lexiftool.Writer')
-local Write = Writer.Write
+-- (Writer.pl's routines, loaded on first use like upstream's AUTOLOAD)
+local function Writer() return require('lexiftool.Writer') end
+local Write = ExifTool.Write
 local perl = require('lexiftool.perl')
 local print = perl.print
 local matches = perl.matches
@@ -324,7 +325,7 @@ PNG.Main = {
             return pack('nC5', table.unpack(a, 1, 6))
         end,
         PrintConv = function(self, val) return self:ConvertDateTime(val) end,
-        PrintConvInv = function(self, val) return Writer.InverseDateTime(self, val) end,
+        PrintConvInv = function(self, val) return Writer().InverseDateTime(self, val) end,
     },
     tRNS = {
         Name = 'Transparency',
@@ -496,8 +497,8 @@ PNG.PrimaryChromaticities = {
 -- PNG pHYs chunk
 PNG.PhysicalPixel = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     WRITABLE = 1,
     GROUPS = { [1] = 'PNG-pHYs', [2] = 'Image' },
     WRITE_GROUP = 'PNG-pHYs',
@@ -692,7 +693,7 @@ PNG.TextualData = {
         RawConv = function(self, val) return ConvertPNGDate(val, self) end,
         ValueConvInv = function(self, val) return InversePNGDate(val, self) end,
         PrintConv = function(self, val) return self:ConvertDateTime(val) end,
-        PrintConvInv = function(self, val) return Writer.InverseDateTime(self, val, nil, 1) end,
+        PrintConvInv = function(self, val) return Writer().InverseDateTime(self, val, nil, 1) end,
     },
     Software    = { },
     Disclaimer  = { },
@@ -720,7 +721,7 @@ PNG.TextualData = {
         ValueConv = function(_self, val) return require('lexiftool.XMP').ConvertXMPDate(val) end,
         ValueConvInv = function(_self, val) return require('lexiftool.XMP').FormatXMPDate(val) end,
         PrintConv = function(self, val) return self:ConvertDateTime(val) end,
-        PrintConvInv = function(self, val) return Writer.InverseDateTime(self, val, nil, 1) end,
+        PrintConvInv = function(self, val) return Writer().InverseDateTime(self, val, nil, 1) end,
     },
    ['modify-date'] = {
         Name = 'ModDate', -- (to distinguish from tIME chunk "ModifyDate")
@@ -730,7 +731,7 @@ PNG.TextualData = {
         ValueConv = function(_self, val) return require('lexiftool.XMP').ConvertXMPDate(val) end,
         ValueConvInv = function(_self, val) return require('lexiftool.XMP').FormatXMPDate(val) end,
         PrintConv = function(self, val) return self:ConvertDateTime(val) end,
-        PrintConvInv = function(self, val) return Writer.InverseDateTime(self, val, nil, 1) end,
+        PrintConvInv = function(self, val) return Writer().InverseDateTime(self, val, nil, 1) end,
     },
     TimeStamp   = { Notes = 'unregistered', Groups = { [2] = 'Time' }, Shift = 'Time' },
     URL         = { Notes = 'unregistered' },
@@ -953,7 +954,7 @@ function GetLangInfo(tagInfo, lang)
     -- no alternate languages for XMP or raw profile directories
     if tagInfo.SubDirectory then return nil end
     -- language code must normalized for use in tag ID
-    return Writer.GetLangInfo(tagInfo, StandardLangCase(lang))
+    return Writer().GetLangInfo(tagInfo, StandardLangCase(lang))
 end
 
 --------------------------------------------------------------------------------
@@ -1047,7 +1048,7 @@ local function FoundPNG(et, tagTablePtr, tag, val, compressed, outBuff, enc, lan
                 -- nothing more to do if writing and subdirectory is not writable
                 local subTable = GetTagTable(subdir.TagTable)
                 if outBuff and not subTable.WRITE_PROC then
-                    if Writer.IsGroupDeleted(et, dirName) then
+                    if Writer().IsGroupDeleted(et, dirName) then
                         -- non-writable directories may be deleted as a group (eg. SEAL)
                         et:VPrint(0, '  Deleting ' .. dirName .. "\n")
                         outBuff.value = carray.new('char')
@@ -1071,7 +1072,7 @@ local function FoundPNG(et, tagTablePtr, tag, val, compressed, outBuff, enc, lan
                 -- rewrite this directory if necessary (but always process TextualData normally)
                 if outBuff and not processProc and subTable ~= PNG.TextualData then
                     if not (et.EDIT_DIRS and et.EDIT_DIRS[dirName]) then return 1 end
-                    local newData = Writer.WriteDirectory(et, subdirInfo, subTable)
+                    local newData = Writer().WriteDirectory(et, subdirInfo, subTable)
                     outBuff.value = newData and carray.new('char'):append(newData)
                     if tagName == 'XMP' and truthy(outBuff.value) then
                         -- make sure the XMP is marked as read-only
@@ -1087,7 +1088,7 @@ local function FoundPNG(et, tagTablePtr, tag, val, compressed, outBuff, enc, lan
                 end
                 compressed = 1    -- pretend this is compressed since it is binary data
             elseif outBuff then
-                if Writer.IsGroupDeleted(et, dirName) or (dirName == 'EXIF' and Writer.IsGroupDeleted(et, 'IFD0')) then
+                if Writer().IsGroupDeleted(et, dirName) or (dirName == 'EXIF' and Writer().IsGroupDeleted(et, 'IFD0')) then
                     outBuff.value = carray.new('char')
                     et.CHANGED = (et.CHANGED or 0) + 1
                     et:VPrint(0, '  Deleting ' .. tag .. ' chunk')
@@ -1110,7 +1111,7 @@ local function FoundPNG(et, tagTablePtr, tag, val, compressed, outBuff, enc, lan
             then
                 -- write new value for this tag if necessary
                 local newVal
-                if Writer.IsGroupDeleted(et, 'PNG') then
+                if Writer().IsGroupDeleted(et, 'PNG') then
                     -- remove this tag now, but keep in ADD_PNG list to add back later
                     isOverwriting = 1
                 else
@@ -1121,8 +1122,8 @@ local function FoundPNG(et, tagTablePtr, tag, val, compressed, outBuff, enc, lan
                         -- (also handle case of tEXt tags written with lowercase first letter)
                         et.ADD_PNG[ucfirst(id)] = nil
                     end
-                    local nvHash = Writer.GetNewValueHash(et, tagInfo)
-                    isOverwriting = Writer.IsOverwriting(et, nvHash)
+                    local nvHash = Writer().GetNewValueHash(et, tagInfo)
+                    isOverwriting = Writer().IsOverwriting(et, nvHash)
                     if deflateErr ~= nil then
                         newVal = et:GetNewValue(nvHash)
                         -- can only write tag now if always overwriting
@@ -1134,7 +1135,7 @@ local function FoundPNG(et, tagTablePtr, tag, val, compressed, outBuff, enc, lan
                         end
                     else
                         if isOverwriting < 0 then
-                            isOverwriting = Writer.IsOverwriting(et, nvHash, val)
+                            isOverwriting = Writer().IsOverwriting(et, nvHash, val)
                         end
                         -- (must get new value after IsOverwriting() in case it was shifted)
                         newVal = et:GetNewValue(nvHash)
@@ -1171,7 +1172,7 @@ local function FoundPNG(et, tagTablePtr, tag, val, compressed, outBuff, enc, lan
         end
         if truthy(processed) then return 1 end
     elseif outBuff then
-        if Writer.IsGroupDeleted(et, 'PNG') and tagTablePtr == PNG.TextualData then
+        if Writer().IsGroupDeleted(et, 'PNG') and tagTablePtr == PNG.TextualData then
             -- delete all TextualData tags if deleting the PNG group
             outBuff.value = carray.new('char')
             et.CHANGED = (et.CHANGED or 0) + 1
@@ -1271,7 +1272,7 @@ local function ProcessProfile(et, dirInfo, tagTablePtr)
             local dir = tagName
             if not isMatch(dir, '^ICC') then dir = subst(dir, '_Profile', '') end
             if not editDirs[dir] then return 1 end
-            local newData = Writer.WriteDirectory(et, dirInfo_, tagTablePtr)
+            local newData = Writer().WriteDirectory(et, dirInfo_, tagTablePtr)
             outBuff.value = newData and carray.new('char'):append(newData)
             DoneDir(et, dir, outBuff, tagInfo.NonStandard)
         else
@@ -1285,13 +1286,13 @@ local function ProcessProfile(et, dirInfo, tagTablePtr)
         dirInfo_.DirLen = dirInfo_.DirLen - hdrLen
         if outBuff then
             -- delete non-standard EXIF if recreating from scratch
-            if Writer.IsGroupDeleted(et, 'EXIF') or Writer.IsGroupDeleted(et, 'IFD0') then
+            if Writer().IsGroupDeleted(et, 'EXIF') or Writer().IsGroupDeleted(et, 'IFD0') then
                 outBuff.value = carray.new('char')
                 et:VPrint(0, '  Deleting non-standard APP1 EXIF information')
                 return 1
             end
-            local newData = Writer.WriteDirectory(et, dirInfo_, tagTablePtr,
-                                                  Writer.WriteTIFF)
+            local newData = Writer().WriteDirectory(et, dirInfo_, tagTablePtr,
+                                                  ExifTool.WriteTIFF)
             outBuff.value = newData and carray.new('char'):append(newData)
             if truthy(outBuff.value) then outBuff.value = carray.new('char'):append(ExifTool.exifAPP1hdr, outBuff.value) end
             DoneDir(et, 'IFD0', outBuff, tagInfo.NonStandard)
@@ -1306,7 +1307,7 @@ local function ProcessProfile(et, dirInfo, tagTablePtr)
         dirInfo_.DirLen = dirInfo_.DirLen - hdrLen
         if outBuff then
             if not editDirs.XMP then return 1 end
-            local newData = Writer.WriteDirectory(et, dirInfo_, tagTablePtr_)
+            local newData = Writer().WriteDirectory(et, dirInfo_, tagTablePtr_)
             outBuff.value = newData and carray.new('char'):append(newData)
             if truthy(outBuff.value) then outBuff.value = carray.new('char'):append(ExifTool.xmpAPP1hdr, outBuff.value) end
             DoneDir(et, 'XMP', outBuff, tagInfo.NonStandard)
@@ -1318,13 +1319,13 @@ local function ProcessProfile(et, dirInfo, tagTablePtr)
         if outBuff and not editDirs.IFD0 then return 1 end
         if outBuff then
             -- delete non-standard EXIF if recreating from scratch
-            if Writer.IsGroupDeleted(et, 'EXIF') or Writer.IsGroupDeleted(et, 'IFD0') then
+            if Writer().IsGroupDeleted(et, 'EXIF') or Writer().IsGroupDeleted(et, 'IFD0') then
                 outBuff.value = carray.new('char')
                 et:VPrint(0, '  Deleting non-standard EXIF/TIFF information')
                 return 1
             end
-            local newData = Writer.WriteDirectory(et, dirInfo_, tagTablePtr,
-                                                  Writer.WriteTIFF)
+            local newData = Writer().WriteDirectory(et, dirInfo_, tagTablePtr,
+                                                  ExifTool.WriteTIFF)
             outBuff.value = newData and carray.new('char'):append(newData)
             DoneDir(et, 'IFD0', outBuff, tagInfo.NonStandard)
         else
@@ -1425,7 +1426,7 @@ function ProcessPNG_eXIf(et, dirInfo, tagTablePtr)
     local dataPt = dirInfo.DataPt
     local tagInfo = dirInfo.TagInfo
     local tag = tagInfo.TagID
-    local del = outBuff and (Writer.IsGroupDeleted(et, 'EXIF') or Writer.IsGroupDeleted(et, 'IFD0'))
+    local del = outBuff and (Writer().IsGroupDeleted(et, 'EXIF') or Writer().IsGroupDeleted(et, 'IFD0'))
     local type_
 
     if isMatch(dataPt, [[^Exif\0\0]]) then
@@ -1461,8 +1462,8 @@ function ProcessPNG_eXIf(et, dirInfo, tagTablePtr)
         outBuff.value = carray.new('char')
         et.CHANGED = (et.CHANGED or 0) + 1
     elseif et.EDIT_DIRS and et.EDIT_DIRS.IFD0 then
-        local newData = Writer.WriteDirectory(et, dirInfo, tagTablePtr,
-                                              Writer.WriteTIFF)
+        local newData = Writer().WriteDirectory(et, dirInfo, tagTablePtr,
+                                              ExifTool.WriteTIFF)
         outBuff.value = newData and carray.new('char'):append(newData)
         DoneDir(et, 'IFD0', outBuff, tagInfo.NonStandard)
     end
@@ -1496,11 +1497,11 @@ local function ProcessPNG(et, dirInfo)
         et.TextChunkType = nil
         if outfile and not Write(outfile, sig) then err = 1 end
         -- can only add tags in Main and TextualData tables
-        et.ADD_PNG = Writer.GetNewTagInfoHash(et,
+        et.ADD_PNG = Writer().GetNewTagInfoHash(et,
             PNG.Main,
             PNG.TextualData)
         -- initialize with same directories, with PNG tags taking priority
-        Writer.InitWriteDirs(et, pngMap, 'PNG')
+        Writer().InitWriteDirs(et, pngMap, 'PNG')
     else
         -- disable buffering in FastScan mode
         if truthy(fastScan) then raf.NoBuffer = 1 end
@@ -1627,7 +1628,7 @@ local function ProcessPNG(et, dirInfo)
             if outfile then
                 -- write the IEND/MEND chunk with CRC
                 if not Write(outfile, hbuf, cbuf) then err = 1 end
-                if Writer.IsGroupDeleted(et, 'Trailer') then
+                if Writer().IsGroupDeleted(et, 'Trailer') then
                     n = raf:Read(1)
                     if n ~= 0 then
                         if truthy(verbose) then print(out, "  Deleting PNG trailer\n") end
@@ -1654,7 +1655,7 @@ local function ProcessPNG(et, dirInfo)
                 -- avoid loading very large data chunks into memory
                 if len > chunkSizeLimit then
                     if not Write(outfile, hbuf) then err = 1 end
-                    if not Writer.CopyBlock(raf, outfile, len + 4) then et:Error('Error copying ' .. datChunk) end
+                    if not Writer().CopyBlock(raf, outfile, len + 4) then et:Error('Error copying ' .. datChunk) end
                     goto continue
                 end
             -- skip over data chunks if possible/necessary

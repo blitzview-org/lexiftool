@@ -130,6 +130,7 @@ local length = perl.length
 local truthy = perl.truthy
 local D = perl.D
 local num = perl.num
+local int = perl.int
 local sprintf = perl.sprintf
 local tsort = perl.tsort
 local perlStr = perl.str
@@ -640,7 +641,7 @@ function Validate.ValidateExif(et, tagTablePtr, tag, tagInfo, lastTag, ifd, coun
             then
                 local s1 = Exif.formatSize[Exif.formatNumber[ti.Format]]
                 local s2 = Exif.formatSize[Exif.formatNumber[ti.Writable]]
-                tiCount = math.floor(num(tiCount) * s1 / s2)
+                tiCount = int(num(tiCount) * s1 / s2)
             end
             if num(tiCount) > 0 and count ~= num(tiCount) then
                 et:Warn(sprintf('Non-standard count (%d) for %s 0x%.4x %s', count, ifd, tag, ti.Name))

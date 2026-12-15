@@ -61,7 +61,8 @@ local perlStr = perl.str
 local num_ = perl.num
 local truthy = perl.truthy
 local Exif = require('lexiftool.Exif')
-local Writer = require('lexiftool.Writer')
+-- (Writer.pl's routines, loaded on first use like upstream's AUTOLOAD)
+local function Writer() return require('lexiftool.Writer') end
 
 -- forward declarations (upstream: sub LensTypeConvInv($); sub WhiteBalanceConv($;$$);)
 local LensTypeConvInv, WhiteBalanceConv
@@ -1999,8 +2000,8 @@ Panasonic.Subdir = {
 -- time stamp information (ref 21)
 Panasonic.TimeInfo = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     GROUPS = { [0] = 'MakerNotes', [1] = 'Panasonic', [2] = 'Image' },
     FIRST_ENTRY = 0,
     WRITABLE = 1,
@@ -2032,8 +2033,8 @@ Panasonic.TimeInfo = {
 
 Panasonic.Data1 = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     GROUPS = { [0] = 'MakerNotes', [1] = 'Leica', [2] = 'Camera' },
     WRITABLE = 1,
     TAG_PREFIX = 'Leica_Data1',
@@ -2137,8 +2138,8 @@ Panasonic.Leica5 = {
 -- Leica type5 ShotInfo (ref PH) (X2)
 Panasonic.ShotInfo = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     GROUPS = { [0] = 'MakerNotes', [1] = 'Leica', [2] = 'Camera' },
     TAG_PREFIX = 'Leica_ShotInfo',
     FIRST_ENTRY = 0,
@@ -2152,8 +2153,8 @@ Panasonic.ShotInfo = {
 -- Leica type5 FocusInfo (ref IB)
 Panasonic.FocusInfo = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     GROUPS = { [0] = 'MakerNotes', [1] = 'Leica', [2] = 'Camera' },
     TAG_PREFIX = 'Leica_FocusInfo',
     FIRST_ENTRY = 0,
@@ -2353,8 +2354,8 @@ Panasonic.Type2 = {
 -- Face detection position information (ref PH)
 Panasonic.FaceDetInfo = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Image' },
     WRITABLE = 1,
     FORMAT = 'int16u',
@@ -2409,8 +2410,8 @@ Panasonic.FaceDetInfo = {
 -- Face recognition information from DMC-TZ7 (ref PH)
 Panasonic.FaceRecInfo = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData,
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Image' },
     WRITABLE = 1,
     FIRST_ENTRY = 0,
@@ -3000,7 +3001,7 @@ function Panasonic.ProcessLeicaTrailer(et, newPos)
         end
         -- set position of new MakerNote IFD (+ 8 for Leica MakerNote header)
         dirInfo.NewDataPos = newPos + start + 8
-        result = Writer.WriteDirectory(et, dirInfo, tagTablePtr)
+        result = Writer().WriteDirectory(et, dirInfo, tagTablePtr)
         -- write preview image last if necessary and fix up the preview offsets
         local previewInfo = et.PREVIEW_INFO
         et.PREVIEW_INFO = nil

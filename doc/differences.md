@@ -349,6 +349,28 @@ between two calls on the same `ExifTool` object formats with the old one.
 One difference remains under a locale with a decimal comma: Lua's own
 number parsing accepts `1,5` there, where Perl reads `1`.
 
+## Large integers from arithmetic
+
+Perl keeps the result of `+`, `-`, `*` and `/` an integer when both
+operands are integers or read as integers (the number `1e15`, the string
+`"1e15"`) and the result is an integer that fits 64 bits; such a result
+prints with all its digits. lexiftool computes in Lua -- in its tag
+conversions and in the Perl expressions of `-if`, `${TAG;EXPR}` and the
+like --, where the same result is a floating-point number whenever an
+operand is one, and a quotient always is; it prints like any
+floating-point number, with 15 significant digits:
+
+| Expression | exiftool | lexiftool |
+|---|---|---|
+| `1e15 + 0`, `"1e15" + 0`, `1e14 * 10` | `1000000000000000` | `1e+15` |
+| `3e15 * 1` | `3000000000000000` | `3e+15` |
+| `123456789012345678 / 1` | `123456789012345678` | `1.23456789012346e+17` |
+
+This shows only for integral results of 10^15 and above that a
+conversion or expression computes (a 64-bit value read from a file
+prints in full, and so do the results of `int()` and `abs()`); values of
+that size are rare in metadata.
+
 ## Results that depend on Perl's hash order
 
 - A few code paths of exiftool walk a Perl hash (`keys %hash`), whose order
@@ -398,7 +420,7 @@ decrypts them quickly.
 
 When standard input is no console, lexiftool ends with the same
 `GetConsoleMode failed, LastError=|6|` message as exiftool, but the
-location it names is in lexiftool (`.../lexiftool/perl.lua line N`) rather
+location it names is in lexiftool (`.../lexiftool/perl/os.lua line N`) rather
 than `.../Term/ReadKey.pm`. Its exit status is 255, where exiftool's is
 usually 2 (a leftover `errno` of exiftool's module search).
 

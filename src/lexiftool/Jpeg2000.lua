@@ -36,10 +36,11 @@
 local ExifTool = require('lexiftool')
 local valueCondition = ExifTool.valueCondition
 local valuePtrStart = ExifTool.valuePtrStart
-local Writer = require('lexiftool.Writer')
+-- (Writer.pl's routines, loaded on first use like upstream's AUTOLOAD)
+local function Writer() return require('lexiftool.Writer') end
 local perl = require('lexiftool.perl')
 local carray = require('carray')
-local Write = Writer.Write
+local Write = ExifTool.Write
 local perlTruthy = ExifTool.perlTruthy
 local Get8u = ExifTool.Get8u
 local Get32u = ExifTool.Get32u
@@ -346,7 +347,7 @@ Jpeg2000.Main = {
             SubDirectory = {
                 TagTable = 'lexiftool.Exif.Main',
                 ProcessProc = ExifTool.ProcessTIFF,
-                WriteProc = Writer.WriteTIFF,
+                WriteProc = ExifTool.WriteTIFF,
                 DirName = 'EXIF',
                 Start = valuePtrStart(function(_et, _dataPt, valuePtr) return valuePtr + 16 end),
             },
@@ -358,7 +359,7 @@ Jpeg2000.Main = {
             SubDirectory = {
                 TagTable = 'lexiftool.Exif.Main',
                 ProcessProc = ExifTool.ProcessTIFF,
-                WriteProc = Writer.WriteTIFF,
+                WriteProc = ExifTool.WriteTIFF,
                 DirName = 'EXIF',
                 Start = valuePtrStart(function(_et, _dataPt, valuePtr) return valuePtr + 16 end),
             },
@@ -370,7 +371,7 @@ Jpeg2000.Main = {
             SubDirectory = {
                 TagTable = 'lexiftool.Exif.Main',
                 ProcessProc = ExifTool.ProcessTIFF,
-                WriteProc = Writer.WriteTIFF,
+                WriteProc = ExifTool.WriteTIFF,
                 DirName = 'EXIF',
                 Start = valuePtrStart(function(_et, _dataPt, valuePtr) return valuePtr + 22 end),
             },
@@ -525,7 +526,7 @@ Jpeg2000.Main = {
         SubDirectory = {
             TagTable = 'lexiftool.Exif.Main',
             ProcessProc = ExifTool.ProcessTIFF,
-            WriteProc = Writer.WriteTIFF,
+            WriteProc = ExifTool.WriteTIFF,
             DirName = 'EXIF',
             Start = valuePtrStart(function(_et, dataPt, valuePtr) return valuePtr + 4 + (length(dataPt)-valuePtr > 4 and unpack('N', dataPt) or 0) end),
         },
@@ -690,8 +691,8 @@ Jpeg2000.DisplayResolution = {
 
 Jpeg2000.ColorSpec = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
-    WRITE_PROC = Writer.WriteBinaryData, -- (we don't actually call this)
-    CHECK_PROC = Writer.CheckBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData, -- (we don't actually call this)
+    CHECK_PROC = ExifTool.CheckBinaryData,
     GROUPS = { [2] = 'Image' },
     FORMAT = 'int8s',
     WRITABLE = 1,
@@ -967,9 +968,9 @@ local function CreateNewBoxes(et, outfile)
     -- add JPEG2000 tags
     for _, tag in ipairs(perl.sort(perl.keys(addTags))) do
         local tagInfo = addTags[tag]
-        local nvHash = Writer.GetNewValueHash(et, tagInfo)
+        local nvHash = Writer().GetNewValueHash(et, tagInfo)
         -- (native JPEG2000 information is always preferred, so don't check IsCreating)
-        if not (tagInfo.List or Writer.IsOverwriting(et, nvHash) > 0) then goto nextTag end
+        if not (tagInfo.List or Writer().IsOverwriting(et, nvHash) > 0) then goto nextTag end
         if nvHash and nvHash.EditOnly then goto nextTag end
         do
             local vals = et:GetNewValue(nvHash, true)
@@ -999,7 +1000,7 @@ local function CreateNewBoxes(et, outfile)
             }
             local compress = et:Options('Compress')
             if perlTruthy(et.IsJXL) and perlTruthy(compress) then dirInfo.Compact = 1 end
-            local newdir = Writer.WriteDirectory(et, dirInfo, tagTable, subdir.WriteProc)
+            local newdir = Writer().WriteDirectory(et, dirInfo, tagTable, subdir.WriteProc)
             if newdir ~= nil and length(newdir) > 0 then
                 -- not sure why, but EXIF box is padded with leading 0's in my sample
                 local pad = dirName == 'Exif' and '\0\0\0\0' or ''
@@ -1040,7 +1041,7 @@ local function CreateNewBoxes(et, outfile)
                 -- remove "UUID-" from start of directory name to allow appropriate
                 -- directories to be written as a block
                 dirInfo.DirName = subst(dirInfo.DirName, [[^UUID-]], '')
-                local newdir = Writer.WriteDirectory(et, dirInfo, tagTable, subdir.WriteProc)
+                local newdir = Writer().WriteDirectory(et, dirInfo, tagTable, subdir.WriteProc)
                 if newdir ~= nil and length(newdir) > 0 then
                     local boxhdr = pack('N', length(newdir) + 24) .. 'uuid' .. uuid[dirName]
                     if not Write(outfile, boxhdr, newdir) then return 0 end
@@ -1295,8 +1296,8 @@ function ProcessJpeg2000Box(et, dirInfo, tagTablePtr)
                     if et.DEL_GROUP.Jpeg2000 then
                         isOverwriting = 1
                     else
-                        local nvHash = Writer.GetNewValueHash(et, tagInfo)
-                        isOverwriting = Writer.IsOverwriting(et, nvHash)
+                        local nvHash = Writer().GetNewValueHash(et, tagInfo)
+                        isOverwriting = Writer().IsOverwriting(et, nvHash)
                     end
                     if perlTruthy(isOverwriting) then
                         local val = substr(dataPt, valuePtr, boxLen)
@@ -1373,7 +1374,7 @@ function ProcessJpeg2000Box(et, dirInfo, tagTablePtr)
                         local compress = et:Options('Compress')
                         subdirInfo.Parent = fakeID
                         if perlTruthy(compress) and perlTruthy(et.IsJXL) then subdirInfo.Compact = 1 end
-                        newdir = Writer.WriteDirectory(et, subdirInfo, subTable, subdir.WriteProc)
+                        newdir = Writer().WriteDirectory(et, subdirInfo, subTable, subdir.WriteProc)
                         if newdir ~= nil and length(newdir) == 0 then goto nextBox end -- next if deleting the box
                         -- compress JXL EXIF or XMP metadata if requested
                         if newdir ~= nil and perlTruthy(et.IsJXL) and compress ~= nil and
@@ -1545,7 +1546,7 @@ function ProcessBrotli(et, dirInfo, tagTablePtr)
             local XMP = require('lexiftool.XMP')
             if perlTruthy(isWriting) then
                 if perlTruthy(compress) then dirInfo2.Compact = 1 end  -- (no need to add padding if writing compressed)
-                dat = Writer.WriteDirectory(et, dirInfo2, tagTablePtr)
+                dat = Writer().WriteDirectory(et, dirInfo2, tagTablePtr)
             else
                 XMP.ProcessXMP(et, dirInfo2, tagTablePtr)
             end
@@ -1555,7 +1556,7 @@ function ProcessBrotli(et, dirInfo, tagTablePtr)
             if dirInfo2.DirStart > length(dat) then
                 et:Warn("Corrupted Brotli '" .. type_ .. "' data")
             elseif perlTruthy(isWriting) then
-                dat = Writer.WriteDirectory(et, dirInfo2, tagTablePtr, Writer.WriteTIFF)
+                dat = Writer().WriteDirectory(et, dirInfo2, tagTablePtr, ExifTool.WriteTIFF)
                 -- add back header word
                 if dat ~= nil and length(dat) > 0 then dat = '\0\0\0\0' .. dat end
             else
@@ -1691,11 +1692,11 @@ function Jpeg2000.ProcessJP2(et, dirInfo)
     if outfile then
         if not Write(outfile, hdr) then return -1 end
         if perlTruthy(et.IsJXL) then
-            Writer.InitWriteDirs(et, jxlMap)
+            Writer().InitWriteDirs(et, jxlMap)
             et.AddJp2Tags = { } -- (don't add JP2 tags in JXL files)
         else
-            Writer.InitWriteDirs(et, jp2Map)
-            et.AddJp2Tags = Writer.GetNewTagInfoHash(et, Jpeg2000.Main)
+            Writer().InitWriteDirs(et, jp2Map)
+            et.AddJp2Tags = Writer().GetNewTagInfoHash(et, Jpeg2000.Main)
         end
         -- save list of directories to create
         local addDirs = { } -- (make a copy)

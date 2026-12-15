@@ -1206,6 +1206,13 @@ Cases.WRITE = {
       images = { 'lex_Sony_SR2Private.arw', 'lex_Sony_A100.arw' } },
     { label = 'w-mrw-iso-bad',  args = '-MinoltaRaw:ISOSetting=abc @@',
       images = { 'lex_Sony_SR2Private.arw', 'lex_Sony_A100.arw' } },
+    -- EXIF of a PSD (Photoshop EXIFInfo) and an MRW (MinoltaTTW) through
+    -- their WriteProc WriteTIFF: the EXIF block copied (refused for these
+    -- file types), the EXIF deleted, then created anew
+    { label = 'w-exif-writetiff', args = '-v3 -overwrite_original -tagsFromFile %SRC% -EXIF -XMP-dc:Title=LexiTest @@ ' ..
+                                         '-execute -v3 -overwrite_original -EXIF:all= @@ ' ..
+                                         '-execute -v3 -overwrite_original -Artist=LexiTest @@',
+      images = { 'Photoshop.psd', 'Minolta.mrw' } },
     -- option values given as strings on the write side
     { label = 'w-api-m-0',      args = '-api IgnoreMinorErrors=0 -Artist=LexiTest @@',
       images = { 'JXL.jxl' } },

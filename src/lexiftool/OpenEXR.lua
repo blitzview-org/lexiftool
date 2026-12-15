@@ -24,6 +24,7 @@ local uc, ucfirst = perl.uc, perl.ucfirst
 local matches, matchesDyn, isMatch = perl.matches, perl.matchesDyn, perl.isMatch
 local eachMatch, subst, tr = perl.eachMatch, perl.subst, perl.tr
 local substr, length, unpack, push = perl.substr, perl.length, perl.unpack, perl.push
+local int, substN = perl.int, perl.substN
 local perlTruthy = ExifTool.perlTruthy
 local GetTagTable = ExifTool.GetTagTable
 local AddTagToTable = ExifTool.AddTagToTable
@@ -82,10 +83,10 @@ OpenEXR.Main = {
         Name = 'GPSAltitude',
         Groups = { [2] = 'Location' },
         PrintConv = function(_self, val)
-            val = math.floor(val * 10) / 10
-            local neg = str(val):match('^-')
-            local s = str(math.abs(val))
-            return (neg and (s .. ' m Below') or (s .. ' m Above')) .. ' Sea Level'
+            val = int(val * 10) / 10
+            local n
+            val, n = substN(str(val), '^-', '')
+            return (n and (val .. ' m Below') or (val .. ' m Above')) .. ' Sea Level'
         end,
     },
     aperture = { PrintConv = function(_self, val) return sprintf('%.1f', val) end },

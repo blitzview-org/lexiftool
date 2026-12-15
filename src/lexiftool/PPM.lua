@@ -19,8 +19,9 @@
 --------------------------------------------------------------------------------
 
 local ExifTool = require('lexiftool')
-local Writer = require('lexiftool.Writer')
-local Write = Writer.Write
+-- (Writer.pl's routines, loaded on first use like upstream's AUTOLOAD)
+local function Writer() return require('lexiftool.Writer') end
+local Write = ExifTool.Write
 local perlTruthy = ExifTool.perlTruthy
 local GetTagTable = ExifTool.GetTagTable
 local perl = require('lexiftool.perl')
@@ -115,7 +116,7 @@ function PPM.ProcessPPM(et, dirInfo)
     if outfile then
         local newComment, nvHash = et:GetNewValue('Comment')
         local oldComment = info.Comment
-        if perlTruthy(Writer.IsOverwriting(et, nvHash, oldComment)) then
+        if perlTruthy(Writer().IsOverwriting(et, nvHash, oldComment)) then
             et.CHANGED = (et.CHANGED or 0) + 1
             if oldComment ~= nil then et:VerboseValue('- Comment', oldComment) end
             if newComment ~= nil then et:VerboseValue('+ Comment', newComment) end

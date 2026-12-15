@@ -14,7 +14,12 @@
 --               modify it under the same terms as Perl itself.
 --
 -- Port notes:   read path subset; container/tag-table modules are loaded
---               lazily on first access, like upstream.
+--               lazily on first access, like upstream.  The two package
+--               hashes of JPEG.pm that ExifTool.pm defines itself,
+--               %Image::ExifTool::JPEG::yCbCrSubSampling and ::SOF, are
+--               ExifTool.JPEG here (JPEG.lua carries them under its name), so
+--               reading a JPEG loads no JPEG.lua; Charset.lua loads in Decode,
+--               where upstream requires Charset.pm.
 --               ProcessJPEG is ported in full, segment branch for segment
 --               branch (incl. %markerLenBytes, the J2C markers, the
 --               "Unknown ... segment" warning and the trailer/preview
@@ -26,9 +31,22 @@
 --               reached through AUTOLOAD stand-ins here, like the other
 --               Writer.pl subs (SetNewValue, TimeNow, IsRawType, WriteInfo,
 --               WriteJPEG, HexDump, VerboseInfo, ...): each stand-in calls
---               DoAutoLoad with the Perl name of the sub.
+--               DoAutoLoad with the Perl name of the sub.  The tag tables'
+--               `\&Image::ExifTool::WriteBinaryData`/CheckBinaryData/WriteTIFF
+--               are these stand-ins, and so are the :DataAccess imports Write,
+--               WriteValue and Tell (and Rationalize), so a read loads
+--               Writer.lua only where upstream's AUTOLOAD loads Writer.pl.
 --               The :DataAccess readers go through DoUnpackStd/DoUnpack/
 --               DoUnpackDbl with %unpackStd and $swapBytes as upstream;
+--               Get8s .. Get32u and Set16u/Set32u are C closures of
+--               lexiftool.util over these upstream lines, which take every
+--               call the C code does not (see Get8s); GetAddDirHash's,
+--               TagTableKeys's and GroupMatches's loops, and SetFoundTags's
+--               loop over the tag keys, run in C as well (util.addDirScan,
+--               util.dropKeys, util.groupFind, util.tagKeyGrep; the Lua
+--               lines they run in the comments there).  DoAutoLoad keeps
+--               the sub it found per name: Perl's AUTOLOAD runs once per
+--               sub, a stand-in calls DoAutoLoad every time.
 --               Set8u/Set16u/Set32u take upstream's own signature,
 --               `SetX(val [, dataPt, pos])` -- dataPt/pos optional.
 --               new() loads @availableOptions through ClearOptions;
@@ -227,7 +245,6 @@ local previewImageTagInfo
 local purgeTags
 local compositeID
 local configTableNames
-local truncTowardZero
 local unpackMotorola
 local unpackIntel
 local unpackRev
@@ -320,6 +337,7 @@ ExifTool.__perlClass = 'Image::ExifTool'    -- (port: what `ref $self` says, see
 -- of times, and ExifTool.perlTruthy because the ported modules reach it that
 -- way -- the same shape as ExifTool.md5 or ExifTool.inflate.
 local perlTruthy = perl.truthy
+local abs, int = perl.abs, perl.int
 ExifTool.perlTruthy = perlTruthy
 
 -- $Image::ExifTool::MWG::strict, as the Exif/IPTC/Photoshop/XMP readers
@@ -2487,6 +2505,59 @@ ExifTool.UserParam = {
     PRIORITY = 0,
 }
 
+-- YCbCrSubSampling values (used by JPEG SOF, EXIF and XMP)
+-- (port: upstream's package hashes %Image::ExifTool::JPEG::yCbCrSubSampling
+--  and %Image::ExifTool::JPEG::SOF, defined here as upstream does; JPEG.lua
+--  carries them under its own name, and GetTagTable finds
+--  'lexiftool.JPEG.SOF' here without loading JPEG.lua)
+ExifTool.JPEG = { }
+ExifTool.JPEG.yCbCrSubSampling = {
+    ['1 1'] = 'YCbCr4:4:4 (1 1)', -- #PH
+    ['2 1'] = 'YCbCr4:2:2 (2 1)', -- #14 in Exif.pm
+    ['2 2'] = 'YCbCr4:2:0 (2 2)', -- #14 in Exif.pm
+    ['4 1'] = 'YCbCr4:1:1 (4 1)', -- #14 in Exif.pm
+    ['4 2'] = 'YCbCr4:1:0 (4 2)', -- #PH
+    ['1 2'] = 'YCbCr4:4:0 (1 2)', -- #PH
+    ['1 4'] = 'YCbCr4:4:1 (1 4)', -- #JD
+    ['2 4'] = 'YCbCr4:2:1 (2 4)', -- #JD
+}
+
+-- define common JPEG segments here to avoid overhead of loading JPEG module
+
+-- JPEG SOF (start of frame) tags
+-- (ref http://www.w3.org/Graphics/JPEG/itu-t81.pdf)
+ExifTool.JPEG.SOF = {
+    GROUPS = { [0] = 'File', [1] = 'File', [2] = 'Image' },
+    NOTES = 'This information is extracted from the JPEG Start Of Frame segment.',
+    VARS = { ID_FMT = 'none' }, -- tag ID's aren't meaningful for these tags
+    EncodingProcess = {
+        PrintHex = 1,
+        PrintConv = {
+            [0x0] = 'Baseline DCT, Huffman coding',
+            [0x1] = 'Extended sequential DCT, Huffman coding',
+            [0x2] = 'Progressive DCT, Huffman coding',
+            [0x3] = 'Lossless, Huffman coding',
+            [0x5] = 'Sequential DCT, differential Huffman coding',
+            [0x6] = 'Progressive DCT, differential Huffman coding',
+            [0x7] = 'Lossless, Differential Huffman coding',
+            [0x9] = 'Extended sequential DCT, arithmetic coding',
+            [0xa] = 'Progressive DCT, arithmetic coding',
+            [0xb] = 'Lossless, arithmetic coding',
+            [0xd] = 'Sequential DCT, differential arithmetic coding',
+            [0xe] = 'Progressive DCT, differential arithmetic coding',
+            [0xf] = 'Lossless, differential arithmetic coding',
+        },
+    },
+    BitsPerSample = {},
+    ImageHeight = {},
+    ImageWidth = {},
+    ColorComponents = {},
+    YCbCrSubSampling = {
+        Notes = 'calculated from components table',
+        PrintConv = ExifTool.JPEG.yCbCrSubSampling,
+    },
+}
+
 compositeID = { }    -- lookup for new ID's of Composite tags based on original ID
 
 -- User-defined tag tables: upstream's package Image::ExifTool::UserDefined
@@ -2533,7 +2604,7 @@ ExifTool.JFIF = {
     Main = {
         PROCESS_PROC = false, -- predeclaration, see below for implementation
         WRITE_PROC = false,   -- predeclaration, see below for implementation
-        CHECK_PROC = false,   -- predeclaration (Writer.CheckBinaryData, set in Writer.lua)
+        CHECK_PROC = false,   -- predeclaration, see below for implementation
         GROUPS = { [0] = 'JFIF', [1] = 'JFIF', [2] = 'Image' },
         DATAMEMBER = { 2, 3, 5 },
         [0] = {
@@ -2719,13 +2790,6 @@ end
 -- (upstream AUTOLOADs it from Writer.pl; the body is in Writer.lua)
 function ExifTool.ImageDataHash(self, raf, size, type_, noMsg)
     return ExifTool.DoAutoLoad('Image::ExifTool::ImageDataHash', self, raf, size, type_, noMsg)
-end
-
--- Perl-style integer truncation (int() truncates toward zero, unlike
--- math.floor which rounds down for negatives).
-function truncTowardZero(v)
-    if v >= 0 then return math.floor(v) end
-    return math.ceil(v)
 end
 
 -- Perl SV-style number stringification: integers print without a decimal
@@ -4719,7 +4783,9 @@ function ExifTool:GetGroup(tag, family)
         for i = 0, 2 do grp[i] = groups[i] end
     end
     grp[3] = 'Main'
-    local copyNum = perl.matches(perl.str(tag), [[\((\d+)\)$]])
+    -- (port prefilter: a match needs a trailing ')', which few tag keys have)
+    local tagStr = perl.str(tag)
+    local copyNum = string.byte(tagStr, -1) == 41 and perl.matches(tagStr, [[\((\d+)\)$]]) or nil
     grp[4] = (copyNum and copyNum ~= '0') and ('Copy' .. copyNum) or ''
     -- handle dynamic group names if necessary
     if not byTagInfo then
@@ -4748,12 +4814,14 @@ function ExifTool:GetGroup(tag, family)
             elseif (math.type(id) == 'integer' and id >= 0) or perl.matches(perl.str(id), [[^\d+$]]) then
                 -- (a non-negative integer ID always matches; the regex is for strings)
                 if perlTruthy(self.OPTIONS.HexTagIDs) then id = sprintf('0x%x', id) end
-            else
+            -- (port prefilter: the substitution changes only an ID with a byte
+            --  outside [-_A-Za-z0-9]; the ID group below is the same string)
+            elseif perl.str(id):find('[^%-_A-Za-z0-9]') then
                 id = perl.subst(perl.str(id), [[([^-_A-Za-z0-9])]],
                     function(c) return sprintf('%.2x', c:byte()) end, 'g')
             end
             grp[7] = 'ID-' .. perl.str(id)
-            for _, f in ipairs({ 5, 6 }) do
+            for f = 5, 6 do
                 if grp[f] == nil then grp[f] = '' end
             end
         end
@@ -6292,6 +6360,8 @@ end
 --  group name is matched as upstream's regex /^$grp$/i, by plain comparison
 --  where it has no regex metacharacter)
 groupSpecs = { }
+local groupFind = require('lexiftool.util').groupFind  -- (the loop over a tag's groups)
+local tagKeyGrep = require('lexiftool.util').tagKeyGrep  -- (SetFoundTags's loop over the keys)
 function ExifTool:GroupMatches(group, tagList, wantarray)
     if type(tagList) ~= 'table' then tagList = { tagList } end
     -- (port: an empty list matches nothing -- the result of the loop below
@@ -6347,16 +6417,26 @@ function ExifTool:GroupMatches(group, tagList, wantarray)
                     break
                 else
                     local found     -- (grep /^$grp$/i, @groups)
-                    for i = 0, #groups do
-                        local group_ = groups[i]
-                        if group_ ~= nil then
-                            if isRe[g] then
+                    if isRe[g] then
+                        for i = 0, #groups do
+                            local group_ = groups[i]
+                            if group_ ~= nil then
                                 found = perl.isMatchDyn(group_, '(?i)^' .. grp .. '$')
-                            else
-                                found = lc(group_) == grp
+                                if found then break end
                             end
-                            if found then break end
                         end
+                    else
+                        -- (port: util.groupFind of lexiftool.util runs these lines
+                        --  in C: WritePDF's ImageInfo matches a few hundred tags
+                        --  against 'PDF')
+                        -- for i = 0, #groups do
+                        --     local group_ = groups[i]
+                        --     if group_ ~= nil then
+                        --         found = lc(group_) == grp
+                        --         if found then break end
+                        --     end
+                        -- end
+                        found = groupFind(groups, grp, lc)
                     end
                     if not found then break end
                 end
@@ -6578,8 +6658,16 @@ function ExifTool:SetFoundTags()
                 tag = perl.tr(tag, '-_A-Za-z0-9', '', 'dc') -- sterilize
                 -- must also look for tags like "Tag (1)"
                 -- (but be sure not to match temporary ValueConv entries like "Tag #")
-                for k in pairs(tagHash) do
-                    if perl.isMatchDyn(k, '(?i)^' .. tag .. [[( \(|$)]]) then matches[#matches + 1] = k end
+                -- (port: util.tagKeyGrep of lexiftool.util runs these lines in
+                --  C for keys that are all strings: WritePDF's ImageInfo asks
+                --  for three tags with Duplicates, a few hundred keys each)
+                -- for k in pairs(tagHash) do
+                --     if perl.isMatchDyn(k, '(?i)^' .. tag .. [[( \(|$)]]) then matches[#matches + 1] = k end
+                -- end
+                if not tagKeyGrep(tagHash, tag, matches) then
+                    for k in pairs(tagHash) do
+                        if perl.isMatchDyn(k, '(?i)^' .. tag .. [[( \(|$)]]) then matches[#matches + 1] = k end
+                    end
                 end
             elseif perl.matches(tag, [[^[-\w]+$]]) then
                 -- find first matching value
@@ -6797,7 +6885,13 @@ end
 --  with the Perl name of the sub; `require $file` loads the matching Lua
 --  module (Image/ExifTool/WriteExif.pl -> lexiftool.WriteExif, Writer.pl ->
 --  lexiftool.Writer) and `&$autoload` is that module's function of the name)
+-- (port: Perl defines the sub on the first call, and later calls of it no
+--  longer reach AUTOLOAD; the stand-ins here keep their identity and call
+--  DoAutoLoad every time, so the sub found is kept per name)
+local autoloaded = { }
 function ExifTool.DoAutoLoad(autoload, ...)
+    local loaded = autoloaded[autoload]
+    if loaded then return loaded(...) end
     local callInfo = perl.split('::', autoload)
     local file = 'Image/ExifTool/Write'
 
@@ -6819,6 +6913,7 @@ function ExifTool.DoAutoLoad(autoload, ...)
         -- reproduce Perl's standard 'undefined subroutine' message:
         perl.die("Undefined subroutine " .. autoload .. " called\n")
     end
+    autoloaded[autoload] = func
     return func(...)     -- call the function
 end
 
@@ -7049,6 +7144,48 @@ function ExifTool:CopyFileAttrs(src, dst)
 end
 
 --------------------------------------------------------------------------------
+-- Convert a floating point number (or 'inf' or 'undef' or a fraction) into a rational
+-- (upstream AUTOLOADs it from Writer.pl; the body is in Writer.lua)
+function ExifTool.Rationalize(val, maxInt)
+    return ExifTool.DoAutoLoad('Image::ExifTool::Rationalize', val, maxInt)
+end
+
+--------------------------------------------------------------------------------
+-- write to file or memory
+-- (upstream AUTOLOADs it from Writer.pl; the body is in Writer.lua)
+function ExifTool.Write(outfile, ...)
+    return ExifTool.DoAutoLoad('Image::ExifTool::Write', outfile, ...)
+end
+
+--------------------------------------------------------------------------------
+-- get current position in output file (or end of file if a scalar reference)
+-- (upstream AUTOLOADs it from Writer.pl; the body is in Writer.lua)
+function ExifTool.Tell(outfile)
+    return ExifTool.DoAutoLoad('Image::ExifTool::Tell', outfile)
+end
+
+--------------------------------------------------------------------------------
+-- write binary data value (with current byte ordering)
+-- (upstream AUTOLOADs it from Writer.pl; the body is in Writer.lua)
+function ExifTool.WriteValue(val, format, count, dataPt, offset)
+    return ExifTool.DoAutoLoad('Image::ExifTool::WriteValue', val, format, count, dataPt, offset)
+end
+
+--------------------------------------------------------------------------------
+-- Write to binary data block
+-- (upstream AUTOLOADs it from Writer.pl; the body is in Writer.lua)
+function ExifTool:WriteBinaryData(dirInfo, tagTablePtr)
+    return ExifTool.DoAutoLoad('Image::ExifTool::WriteBinaryData', self, dirInfo, tagTablePtr)
+end
+
+--------------------------------------------------------------------------------
+-- check new value for binary data block
+-- (upstream AUTOLOADs it from Writer.pl; the body is in Writer.lua)
+function ExifTool:CheckBinaryData(tagInfo, valPtr)
+    return ExifTool.DoAutoLoad('Image::ExifTool::CheckBinaryData', self, tagInfo, valPtr)
+end
+
+--------------------------------------------------------------------------------
 -- Write TIFF as a directory
 -- (upstream AUTOLOADs it from Writer.pl; the body is in Writer.lua)
 function ExifTool:WriteTIFF(dirInfo, tagTablePtr)
@@ -7228,12 +7365,22 @@ end
 --        - expands 'Flags' for quick lookup
 -- (port: the keys of TagTableKeys are visited with pairs -- each tagInfo
 --  belongs to one table entry, so the order cannot matter, and sorting the
---  keys of every table as it loads is measurable)
+--  keys of every table as it loads is measurable; and a plain tagInfo hash
+--  is set up through one reused one-element list, setupOne, not through
+--  GetTagInfoList, which keeps a list per hash for the lookups that follow
+--  -- most tags of a loaded table are never looked up)
+local setupOne = { }
 function ExifTool.SetupTagTable(tagTablePtr)
     local avoid = tagTablePtr.AVOID
-    for tagID in pairs(tagTablePtr) do
+    for tagID, entry in pairs(tagTablePtr) do
         if specialTags[tagID] then goto next end
-        local infoArray = ExifTool.GetTagInfoList(tagTablePtr, tagID)
+        local infoArray
+        if type(entry) == 'table' and entry[1] == nil then    -- (port: see above)
+            setupOne[1] = entry
+            infoArray = setupOne
+        else
+            infoArray = ExifTool.GetTagInfoList(tagTablePtr, tagID)
+        end
         -- process conditional tagInfo arrays
         for _, tagInfo in ipairs(infoArray) do
             tagInfo.Table = tagTablePtr
@@ -7331,9 +7478,10 @@ unpackRev = { N = 'V', V = 'N', C = 'C', n = 'v', v = 'n', c = 'c' }
 -- $swapWords - swap 32-bit words in doubles (ARM quirk)
 currentByteOrder = 'MM' -- current byte ordering ('II' or 'MM')
 local unpackStd = unpackMotorola
--- (port: string.unpack formats of the Get16u & Co. fast path, by SetByteOrder)
-local fastS, fastL, fasts, fastl
-local sunpack, sbyte, mtype = string.unpack, string.byte, math.type
+-- (port: the byte order of the Get16u & Co. fast path in C, by SetByteOrder:
+--  [1] big-endian for the unsigned codes (%unpackStd), [2] for the signed
+--  ones (the order DoUnpack's swap gives); see Get8s)
+local fastOrder = { true, true }
 
 -- Swap bytes in data if necessary
 -- Inputs: 0) data, 1) number of bytes
@@ -7421,52 +7569,26 @@ function ExifTool.DoUnpackDbl(template, dataPt, pos)
 end
 
 -- Inputs: 0) data reference, 1) offset into data
--- (port: Get8s .. Get32u read the bulk of their values -- a Lua string, an
---  integer offset, the value inside the data -- with one string.unpack in
---  the format of the current byte order (fastS & Co., set by SetByteOrder;
---  the formats perl.unpack takes for 'n'/'N'/'v'/'V'/'C'/'c', and for 's'/'l'
---  read in the byte order DoUnpack's swap gives), the same value as the
---  upstream chain DoUnpackStd/DoUnpack -> perl.unpack -> string.unpack
---  without its four Lua calls per value.  Everything else -- a carray, a
---  missing or non-integer offset, a negative one, a value past the end --
---  takes the upstream line, which follows as the fallback:
---  `sub Get16u($$) { return DoUnpackStd('S', @_); }` and so on)
-function ExifTool.Get8s(dataPt, pos)
-    if type(dataPt) == 'string' and mtype(pos) == 'integer' and pos >= 0 and pos < #dataPt then
-        return (sunpack('b', dataPt, pos + 1))
-    end
-    return ExifTool.DoUnpackStd('c', dataPt, pos)
-end
-function ExifTool.Get8u(dataPt, pos)
-    if type(dataPt) == 'string' and mtype(pos) == 'integer' and pos >= 0 and pos < #dataPt then
-        return (sbyte(dataPt, pos + 1))
-    end
-    return ExifTool.DoUnpackStd('C', dataPt, pos)
-end
-function ExifTool.Get16s(dataPt, pos)
-    if type(dataPt) == 'string' and mtype(pos) == 'integer' and pos >= 0 and pos + 2 <= #dataPt then
-        return (sunpack(fasts, dataPt, pos + 1))
-    end
-    return ExifTool.DoUnpack(2, 's', dataPt, pos)
-end
-function ExifTool.Get16u(dataPt, pos)
-    if type(dataPt) == 'string' and mtype(pos) == 'integer' and pos >= 0 and pos + 2 <= #dataPt then
-        return (sunpack(fastS, dataPt, pos + 1))
-    end
-    return ExifTool.DoUnpackStd('S', dataPt, pos)
-end
-function ExifTool.Get32s(dataPt, pos)
-    if type(dataPt) == 'string' and mtype(pos) == 'integer' and pos >= 0 and pos + 4 <= #dataPt then
-        return (sunpack(fastl, dataPt, pos + 1))
-    end
-    return ExifTool.DoUnpack(4, 'l', dataPt, pos)
-end
-function ExifTool.Get32u(dataPt, pos)
-    if type(dataPt) == 'string' and mtype(pos) == 'integer' and pos >= 0 and pos + 4 <= #dataPt then
-        return (sunpack(fastL, dataPt, pos + 1))
-    end
-    return ExifTool.DoUnpackStd('L', dataPt, pos)
-end
+-- (port: Get8s .. Get32u are C closures over the upstream lines --
+--  util.getIntFn of lexiftool.util, src/lexiftool/util.c: a Lua string or a
+--  carray of bytes with an integer offset and the value inside the data is
+--  read in C in the current byte order (fastOrder), the same value as the
+--  upstream chain DoUnpackStd/DoUnpack -> perl.unpack without its Lua calls
+--  per value; every other call -- a missing or non-integer offset, a
+--  negative one, a value past the end, any other data -- runs the upstream
+--  line, the Lua function below)
+function ExifTool.Get8s(dataPt, pos)  return ExifTool.DoUnpackStd('c', dataPt, pos) end
+function ExifTool.Get8u(dataPt, pos)  return ExifTool.DoUnpackStd('C', dataPt, pos) end
+function ExifTool.Get16s(dataPt, pos) return ExifTool.DoUnpack(2, 's', dataPt, pos) end
+function ExifTool.Get16u(dataPt, pos) return ExifTool.DoUnpackStd('S', dataPt, pos) end
+function ExifTool.Get32s(dataPt, pos) return ExifTool.DoUnpack(4, 'l', dataPt, pos) end
+function ExifTool.Get32u(dataPt, pos) return ExifTool.DoUnpackStd('L', dataPt, pos) end
+ExifTool.Get8s = util.getIntFn(ExifTool.Get8s, fastOrder, 1, true)
+ExifTool.Get8u = util.getIntFn(ExifTool.Get8u, fastOrder, 1, false)
+ExifTool.Get16s = util.getIntFn(ExifTool.Get16s, fastOrder, 2, true)
+ExifTool.Get16u = util.getIntFn(ExifTool.Get16u, fastOrder, 2, false)
+ExifTool.Get32s = util.getIntFn(ExifTool.Get32s, fastOrder, 4, true)
+ExifTool.Get32u = util.getIntFn(ExifTool.Get32u, fastOrder, 4, false)
 function ExifTool.GetFloat(dataPt, pos)  return ExifTool.DoUnpack(4, 'f', dataPt, pos) end
 function ExifTool.GetDouble(dataPt, pos) return ExifTool.DoUnpackDbl('d', dataPt, pos) end
 function ExifTool.Get16uRev(dataPt, pos) return ExifTool.DoUnpackRev('S', dataPt, pos) end
@@ -7491,8 +7613,6 @@ end
 function ExifTool.GetExtended(dataPt, pos)
     return ExifTool.DoAutoLoad('Image::ExifTool::GetExtended', dataPt, pos)
 end
-
-local Charset = require('lexiftool.Charset')
 
 -- rationals may be a floating point number, 'inf' or 'undef'
 function ExifTool.GetRational32s(dataPt, pos)
@@ -7522,19 +7642,19 @@ function ExifTool.GetRational64u(dataPt, pos)
 end
 function ExifTool.GetFixed16s(dataPt, pos)
     local val = ExifTool.Get16s(dataPt, pos) / 0x100
-    return truncTowardZero(val * 1000 + (val<0 and -0.5 or 0.5)) / 1000
+    return int(val * 1000 + (val<0 and -0.5 or 0.5)) / 1000
 end
 function ExifTool.GetFixed16u(dataPt, pos)
-    return truncTowardZero((ExifTool.Get16u(dataPt, pos) / 0x100) * 1000 + 0.5) / 1000
+    return int((ExifTool.Get16u(dataPt, pos) / 0x100) * 1000 + 0.5) / 1000
 end
 function ExifTool.GetFixed32s(dataPt, pos)
     local val = ExifTool.Get32s(dataPt, pos) / 0x10000
     -- remove insignificant digits
-    return truncTowardZero(val * 1e5 + (val>0 and 0.5 or -0.5)) / 1e5
+    return int(val * 1e5 + (val>0 and 0.5 or -0.5)) / 1e5
 end
 function ExifTool.GetFixed32u(dataPt, pos)
     -- remove insignificant digits
-    return truncTowardZero((ExifTool.Get32u(dataPt, pos) / 0x10000) * 1e5 + 0.5) / 1e5
+    return int((ExifTool.Get32u(dataPt, pos) / 0x10000) * 1e5 + 0.5) / 1e5
 end
 -- Inputs: 0) value, 1) data ref, 2) offset
 -- (dataPt/pos are optional, as upstream: with them the packed value is also
@@ -7543,6 +7663,11 @@ function ExifTool.Set8s(val, dataPt, pos)  return ExifTool.DoPackStd('c', val, d
 function ExifTool.Set8u(val, dataPt, pos)  return ExifTool.DoPackStd('C', val, dataPt, pos) end
 function ExifTool.Set16u(val, dataPt, pos) return ExifTool.DoPackStd('S', val, dataPt, pos) end
 function ExifTool.Set32u(val, dataPt, pos) return ExifTool.DoPackStd('L', val, dataPt, pos) end
+-- (port: Set16u/Set32u as C closures over the upstream lines, as Get16u: an
+--  integer value that fits, and no data or a carray of bytes with the value
+--  inside it, in C -- util.setIntFn; everything else runs DoPackStd)
+ExifTool.Set16u = util.setIntFn(ExifTool.Set16u, fastOrder, 2)
+ExifTool.Set32u = util.setIntFn(ExifTool.Set32u, fastOrder, 4)
 function ExifTool.Set16uRev(val, dataPt, pos) return ExifTool.DoPackRev('S', val, dataPt, pos) end
 
 -- (Writer.pl's Set16s/Set32s, reached through AUTOLOAD like upstream)
@@ -7583,9 +7708,9 @@ function ExifTool.SetByteOrder(order)
         --  boolean tests -- `SetByteOrder(...) or return` -- reading as in Perl)
         return nil
     end
-    -- (port: the unsigned formats follow %unpackStd -- perl.unpack's for 'n'/'N'
-    --  or 'v'/'V', see Get16u)
-    if unpackStd == unpackMotorola then fastS, fastL = '>H', '>I' else fastS, fastL = '<H', '<I' end
+    -- (port: the unsigned codes follow %unpackStd -- perl.unpack's 'n'/'N' or
+    --  'v'/'V', see Get8s)
+    fastOrder[1] = unpackStd == unpackMotorola
     local val = unpack_('S','A ')
     local nativeOrder
     if val == 0x4120 then       -- big endian
@@ -7601,8 +7726,8 @@ function ExifTool.SetByteOrder(order)
 
     -- swap bytes if our native CPU byte ordering is not the same as the EXIF
     swapBytes = (order ~= nativeOrder)
-    -- (port: the signed formats read in the order DoUnpack's swap gives, see Get16u)
-    if order == 'MM' then fasts, fastl = '>h', '>i4' else fasts, fastl = '<h', '<i4' end
+    -- (port: the signed codes read in the order DoUnpack's swap gives, see Get8s)
+    fastOrder[2] = order == 'MM'
 
     -- little-endian ARM has big-endian words for doubles (thanks Riku Voipio)
     -- (Note: Riku's patch checked for '0ff3', but I think it should be 'f03f' since
@@ -7776,6 +7901,7 @@ function ExifTool.Decode(self, val, from, fromOrder, to, toOrder)
     if not to then to = self and self.OPTIONS.Charset end
     local len = perl.length(val)
     if from ~= to and len and len > 0 then
+        local Charset = require('lexiftool.Charset')
         local cs1 = Charset.csType[from]
         local cs2 = Charset.csType[to]
         if cs1 and cs2 and (cs2 & 0x002) == 0 then
@@ -8244,7 +8370,7 @@ function ExifTool.GetTimeZone(tm, gm)
     local min = num(at(tm, 2)) * 60 + num(at(tm, 1)) - (num(at(gm, 2)) * 60 + num(at(gm, 1)))
     if num(at(tm, 3)) ~= num(at(gm, 3)) then
         -- account for case where one date wraps to the first of the next month
-        if math.abs(at(tm, 3) - at(gm, 3)) ~= 1 then gm[4] = at(tm, 3) - (at(tm, 3) == 1 and 1 or -1) end
+        if abs(at(tm, 3) - at(gm, 3)) ~= 1 then gm[4] = at(tm, 3) - (at(tm, 3) == 1 and 1 or -1) end
         -- adjust for the +/- one day difference
         min = min + (at(tm, 3) - at(gm, 3)) * 24 * 60
     end
@@ -8270,8 +8396,8 @@ function ExifTool.TimeZoneString(min, time)
     min = perl.num(min)     -- (Perl's `$min < 0` numifies: Perl code passes strings)
     local sign = '+'
     if min < 0 then sign = '-'; min = -min end
-    min = math.floor(min + 0.5) -- round off to nearest minute
-    local h = math.floor(min / 60)
+    min = int(min + 0.5) -- round off to nearest minute
+    local h = int(min / 60)
     return sprintf('%s%.2d:%.2d', sign, h, min - h * 60)
 end
 
@@ -11106,13 +11232,17 @@ end
 -- Inputs: 0) reference to tag table
 -- Returns: List of table keys (unsorted)
 function ExifTool.TagTableKeys(tagTablePtr)
-    local keyList = { }
-    -- (local $_: k; the push is a plain append, TagTableKeys being hot when
-    --  writing -- GetAddDirHash runs it for every directory)
-    for _, k in ipairs(perl.keys(tagTablePtr)) do
-        if not specialTags[k] then keyList[#keyList + 1] = k end
-    end
-    return keyList
+    -- (port: util.dropKeys of lexiftool.util, src/lexiftool/util.c, runs
+    --  exactly these lines in C, in place on the list perl.keys returns:
+    --  TagTableKeys is hot when writing, GetAddDirHash runs it for every
+    --  directory, on Exif::Main's several hundred keys)
+    -- local keyList = { }
+    -- -- (local $_: k)
+    -- for _, k in ipairs(perl.keys(tagTablePtr)) do
+    --     if not specialTags[k] then keyList[#keyList + 1] = k end
+    -- end
+    -- return keyList
+    return util.dropKeys(perl.keys(tagTablePtr), specialTags)
 end
 
 --------------------------------------------------------------------------------
@@ -11155,6 +11285,8 @@ function tableByName(tableName)
     if tableName == 'lexiftool.ExifTool.UserParam' then return ExifTool.UserParam end
     local modName, rest = tableName:match('^lexiftool%.([^%.]+)%.(.*)$')
     if modName == 'JFIF' then return ExifTool.JFIF[rest] end
+    -- (the two JPEG package hashes ExifTool.pm defines, see ExifTool.JPEG)
+    if modName == 'JPEG' and ExifTool.JPEG[rest] then return ExifTool.JPEG[rest] end
     -- (the tables of upstream's package Image::ExifTool::UserDefined, which a
     --  config file or the calling script defines -- there is no module file
     --  behind them, see ExifTool.UserDefinedTables)
@@ -12627,9 +12759,11 @@ function ExifTool.ProcessBinaryData(self, dirInfo, tagTablePtr)
     return 1
 end
 
--- (PROCESS_PROC is set here so the JFIF table can reference ProcessBinaryData,
---  which is defined above)
+-- (the procs are set here so the JFIF table can reference ProcessBinaryData,
+--  which is defined above, and the stand-ins of WriteBinaryData/CheckBinaryData)
 ExifTool.JFIF.Main.PROCESS_PROC = ExifTool.ProcessBinaryData
+ExifTool.JFIF.Main.WRITE_PROC = ExifTool.WriteBinaryData
+ExifTool.JFIF.Main.CHECK_PROC = ExifTool.CheckBinaryData
 
 --..............................................................................
 -- (port artifacts for the config file, see doc/configuration.md: a config

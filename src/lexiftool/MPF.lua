@@ -19,6 +19,7 @@ local tconcat = table.concat
 local ExifTool = require('lexiftool')
 local str = require('lexiftool.perl').str
 local perlTruthy = require('lexiftool.perl').truthy
+local int = require('lexiftool.perl').int
 local MPF = {}
 
 -- ExifTool MPF version (mirror of $Image::ExifTool::MPF::VERSION)
@@ -256,7 +257,7 @@ end
 -- Inputs: 0) ExifTool object ref, 1) dirInfo ref, 2) tag table ref
 -- Returns: 1 on success
 function MPF.ProcessMPImageList(et, dirInfo, tagTablePtr)
-    local num = math.floor(dirInfo.DirLen / 16) -- (16 bytes per MP Entry)
+    local num = int(dirInfo.DirLen / 16) -- (16 bytes per MP Entry)
     dirInfo.DirLen = 16
     local success
     local oldG1 = et.SET_GROUP1

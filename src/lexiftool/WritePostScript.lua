@@ -36,7 +36,8 @@
 --------------------------------------------------------------------------------
 
 local ExifTool = require('lexiftool')   -- (upstream `use Image::ExifTool qw(:DataAccess :Utils)`)
-local Writer = require('lexiftool.Writer')
+-- (Writer.pl's routines, loaded on first use like upstream's AUTOLOAD)
+local function Writer() return require('lexiftool.Writer') end
 local perl = require('lexiftool.perl')
 local print = perl.print
 local carray = require('carray')
@@ -58,7 +59,7 @@ local ord = perl.ord
 local num = perl.num
 local truthy = perl.truthy
 local str = perl.str
-local Write = Writer.Write
+local Write = ExifTool.Write
 local GetTagTable = ExifTool.GetTagTable
 local SetByteOrder = ExifTool.SetByteOrder
 local Get32u = ExifTool.Get32u
@@ -193,7 +194,7 @@ local function WritePSDirectory(et, outfile, dirName, dataPt, flags)
         dirInfo.DataPt = xmp
     end
     local tagTablePtr = GetTagTable('lexiftool.' .. dirName .. '.Main')
-    local val = Writer.WriteDirectory(et, dirInfo, tagTablePtr)
+    local val = Writer().WriteDirectory(et, dirInfo, tagTablePtr)
     if val ~= nil then
         dataPt = val    -- use modified directory
         len = length(val)
@@ -334,7 +335,7 @@ local function WriteNewTags(et, outfile, newTags)
 
     for _, tag in ipairs(sort(keys(newTags))) do
         local tagInfo = newTags[tag]
-        local nvHash = Writer.GetNewValueHash(et, tagInfo)
+        local nvHash = Writer().GetNewValueHash(et, tagInfo)
         if not truthy(nvHash and nvHash.IsCreating) then goto continue end
         do
             local val = et:GetNewValue(nvHash)
@@ -473,10 +474,10 @@ function WritePostScript.WritePS(et, dirInfo)
     if isMatch(data, [[EPSF]]) then flags.EPS = 1 end
 
     -- get hash of new information keyed by tagID and directories to add/edit
-    local newTags = Writer.GetNewTagInfoHash(et, tagTablePtr)
+    local newTags = Writer().GetNewTagInfoHash(et, tagTablePtr)
 
     -- figure out which directories we need to write (PostScript takes priority)
-    Writer.InitWriteDirs(et, psMap, 'PostScript')
+    Writer().InitWriteDirs(et, psMap, 'PostScript')
     local addDirs = et.ADD_DIRS
     local editDirs = et.EDIT_DIRS
     local doneDir = {}
@@ -586,8 +587,8 @@ function WritePostScript.WritePS(et, dirInfo)
                     -- decode comment string (reading continuation lines if necessary)
                     val, data = DecodeComment(val, raf, lines, data)
                     if type(val) == 'table' then val = join(et:Options('ListSep'), val) end
-                    local nvHash = Writer.GetNewValueHash(et, tagInfo)
-                    if truthy(Writer.IsOverwriting(et, nvHash, val)) then
+                    local nvHash = Writer().GetNewValueHash(et, tagInfo)
+                    if truthy(Writer().IsOverwriting(et, nvHash, val)) then
                         et:VerboseValue('- PostScript:' .. tagInfo.Name, val)
                         val = et:GetNewValue(nvHash)
                         et.CHANGED = (et.CHANGED or 0) + 1

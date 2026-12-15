@@ -64,6 +64,13 @@
 --               - The write-include WritePDF.pl is lexiftool/WritePDF.lua;
 --                 its subs are bound here as AUTOLOAD closures (see the
 --                 predeclarations).
+--               - The parser's inner loops run in C (lexiftool.util; the Lua
+--                 lines they run in the comments there): DecodeStream's
+--                 'up' anti-predictor (util.pdfUnpredict), ReadToNested's
+--                 scan for the closing delimiter (util.pdfNested), and
+--                 ExtractObject's loops over the values of an array and the
+--                 entries of a dictionary for every value that is not
+--                 nested (util.pdfArray, util.pdfDict).
 --------------------------------------------------------------------------------
 
 local PDF = {}
@@ -94,6 +101,11 @@ local ord = perl.ord
 local int = perl.int
 local truthy = perl.truthy
 local srep = string.rep
+local util = require('lexiftool.util')
+local pdfUnpredict = util.pdfUnpredict  -- (DecodeStream's anti-predictor)
+local pdfNested = util.pdfNested        -- (ReadToNested's scan)
+local pdfArray = util.pdfArray          -- (ExtractObject's array loop)
+local pdfDict = util.pdfDict            -- (ExtractObject's dictionary loop)
 local GetTagTable = ExifTool.GetTagTable
 local AddTagToTable = ExifTool.AddTagToTable
 local ConvertTimeSpan = ExifTool.ConvertTimeSpan
@@ -1100,10 +1112,28 @@ function ExtractObject(et, dataPt, raf, xref)
         local list = {}
         local pos = 0
         while true do
-            local val, en = matches(data, [[(?s)\s*(\S[^[(/<>\s]*)]], pos)
+            -- (port: util.pdfArray of lexiftool.util runs these lines in C
+            --  for every value that is not nested -- a number, name,
+            --  reference, boolean or null, a few regex matches each in Lua
+            --  -- and returns a nested one with the end of its match, for the
+            --  branch below)
+            -- local val, en = matches(data, [[(?s)\s*(\S[^[(/<>\s]*)]], pos)
+            -- if not val then break end
+            -- pos = en
+            -- if isMatch(val, [[^(<{1,2}|\[|\()]]) then
+            --     return val, pos
+            -- elseif isMatch(val, [[^\d]]) then
+            --     local d, en2 = matches(data, [[(?s)\G\s+(\d+)\s+R]], pos)
+            --     if d then
+            --         val = { ref = 'SCALAR', value = val .. ' ' .. d .. ' R' }   -- make a reference
+            --         pos = en2
+            --     end
+            -- end
+            -- list[#list + 1] = val
+            local val, en = pdfArray(data, pos, list)
             if not val then break end
             pos = en
-            if isMatch(val, [[^(<{1,2}|\[|\()]]) then
+            do
                 local pos2 = pos - length(val)
                 -- nested dict, array, literal string or hex string
                 local buff = { value = carray.new('char'):append(substr(data, pos2)) }
@@ -1111,12 +1141,6 @@ function ExtractObject(et, dataPt, raf, xref)
                 if val == nil then break end
                 pos = pos2 + length(val)
                 val = ExtractObject(et, { value = carray.new('char'):append(val) })
-            elseif isMatch(val, [[^\d]]) then
-                local d, en2 = matches(data, [[(?s)\G\s+(\d+)\s+R]], pos)
-                if d then
-                    val = { ref = 'SCALAR', value = val .. ' ' .. d .. ' R' }   -- make a reference
-                    pos = en2
-                end
             end
             list[#list + 1] = val
         end
@@ -1131,7 +1155,13 @@ function ExtractObject(et, dataPt, raf, xref)
     -- but comments have already been removed
     local pos = 0
     while true do
-        local _, tag, val, en = matches(objData, [[(?s)(\s*)/([^/[\]()<>{}\s]+)\s*(\S[^[(/<>\s]*)]], pos)
+        -- (port: util.pdfDict of lexiftool.util runs this match and, for
+        --  each entry with a value that is not nested and a tag that is not
+        --  yet saved, the rest of the body below in C -- a regex match or
+        --  three, and the save, in Lua; the match of any other entry comes
+        --  back for the lines below)
+        -- local _, tag, val, en = matches(objData, [[(?s)(\s*)/([^/[\]()<>{}\s]+)\s*(\S[^[(/<>\s]*)]], pos)
+        local tag, val, en = pdfDict(objData, pos, dict, tags)
         if not tag then break end
         pos = en
         if isMatch(val, [[^(<{1,2}|\[|\()]]) then
@@ -1226,61 +1256,97 @@ end
 -- Returns: data up to and including matching delimiter (or undef on error)
 -- - updates data reference with trailing data
 -- - unescapes characters in literal strings
+-- (read by the lines in the comment of ReadToNested, which util.pdfNested
+--  runs in C with the same pairs)
+-- luacheck: push ignore 211
 local closingDelim = {    -- lookup for matching delimiter
     ['('] = ')',
     ['['] = ']',
     ['<'] = '>',
    ['<<'] = '>>',
 }
+-- luacheck: pop
 function ReadToNested(dataPt, raf)
+    -- (port: util.pdfNested of lexiftool.util, src/lexiftool/util.c, runs
+    --  the scan of these lines in C -- per delimiter a regex match and the
+    --  nesting logic in Lua; ExtractObject calls this for every nested
+    --  value.  It stops where the lines below read more data, remove a
+    --  comment or return, which stay in Lua)
+    -- local delim = { '' }   -- closing delimiter list, most deeply nested first
+    -- local pos = 0          -- begin at start of data
+    -- while true do
+    --     local c1, c2, en = matches(dataPt.value, [[(\\*)(\(|\)|<{1,2}|>{1,2}|\[|\]|%)]], pos)
+    --     if not c1 then
+    --         -- must read some more data
+    --         if not raf then break end
+    --         local nRead, buff = raf:ReadLine(RS)
+    --         if nRead == 0 then break end
+    --         dataPt.value:append(buff)
+    --         pos = length(dataPt.value) - length(buff)
+    --         goto continue
+    --     end
+    --     pos = en
+    --     -- are we in a literal string?
+    --     if delim[1] == ')' then
+    --         -- ignore escaped delimiters (preceded by odd number of \'s)
+    --         if (length(c1) & 0x01) ~= 0 then goto continue end
+    --         -- ignore all delimiters but unescaped braces
+    --         if not (c2 == '(' or c2 == ')') then goto continue end
+    --     elseif c2 == '%' then
+    --         -- ignore the comment
+    --         local pos2 = pos - 1
+    --         -- remove everything from '%' up to but not including newline
+    --         local _, end_ = matches(dataPt.value, '.*', pos)
+    --         substr(dataPt.value, pos2, end_ - pos2, '')
+    --         pos = pos2
+    --         goto continue
+    --     end
+    --     if closingDelim[c2] then
+    --         -- push the corresponding closing delimiter
+    --         table.insert(delim, 1, closingDelim[c2])
+    --         goto continue
+    --     end
+    --     if c2 ~= delim[1] then
+    --         -- handle the case where we find a ">>>" and interpret it
+    --         -- as ">> >" instead of "> >>"
+    --         if not (c2 == '>>' and delim[1] == '>') then goto continue end
+    --         pos = pos - 1
+    --     end
+    --     table.remove(delim, 1)              -- remove from nesting list
+    --     if truthy(delim[1]) then goto continue end -- keep going if we have more nested delimiters
+    --     do
+    --         local buff = substr(dataPt.value, 0, pos)
+    --         substr(dataPt.value, 0, pos, '')
+    --         return buff   -- success!
+    --     end
+    --     ::continue::
+    -- end
+    -- return nil   -- didn't find matching delimiter
     local delim = { '' }   -- closing delimiter list, most deeply nested first
     local pos = 0          -- begin at start of data
     while true do
-        local c1, c2, en = matches(dataPt.value, [[(\\*)(\(|\)|<{1,2}|>{1,2}|\[|\]|%)]], pos)
-        if not c1 then
+        local en, cpos = pdfNested(dataPt.value, pos, delim)
+        if en == nil then
             -- must read some more data
             if not raf then break end
             local nRead, buff = raf:ReadLine(RS)
             if nRead == 0 then break end
             dataPt.value:append(buff)
             pos = length(dataPt.value) - length(buff)
-            goto continue
-        end
-        pos = en
-        -- are we in a literal string?
-        if delim[1] == ')' then
-            -- ignore escaped delimiters (preceded by odd number of \'s)
-            if (length(c1) & 0x01) ~= 0 then goto continue end
-            -- ignore all delimiters but unescaped braces
-            if not (c2 == '(' or c2 == ')') then goto continue end
-        elseif c2 == '%' then
+        elseif not en then
+            pos = cpos
             -- ignore the comment
             local pos2 = pos - 1
             -- remove everything from '%' up to but not including newline
             local _, end_ = matches(dataPt.value, '.*', pos)
             substr(dataPt.value, pos2, end_ - pos2, '')
             pos = pos2
-            goto continue
-        end
-        if closingDelim[c2] then
-            -- push the corresponding closing delimiter
-            table.insert(delim, 1, closingDelim[c2])
-            goto continue
-        end
-        if c2 ~= delim[1] then
-            -- handle the case where we find a ">>>" and interpret it
-            -- as ">> >" instead of "> >>"
-            if not (c2 == '>>' and delim[1] == '>') then goto continue end
-            pos = pos - 1
-        end
-        table.remove(delim, 1)              -- remove from nesting list
-        if truthy(delim[1]) then goto continue end -- keep going if we have more nested delimiters
-        do
+        else
+            pos = en
             local buff = substr(dataPt.value, 0, pos)
             substr(dataPt.value, 0, pos, '')
             return buff   -- success!
         end
-        ::continue::
     end
     return nil   -- didn't find matching delimiter
 end
@@ -1425,25 +1491,37 @@ function DecodeStream(et, dict)
                 return 0
             end
             cols = perl.num(cols)
-            local bytes = { unpack('C*', dict._stream) }
-            local pre_ = {}   -- initialize predictor array
-            for k = 1, cols do pre_[k] = 0 end
-            local buff = {}
-            local b = 1       -- (next byte: upstream shifts @bytes)
-            while #bytes - b + 1 > cols do
-                local v = bytes[b]
-                b = b + 1
-                if v ~= 2 then
-                    et:Warn('Unsupported PNG filter ' .. v) -- (yes, PNG)
-                    return 0
-                end
-                for k = 1, cols do
-                    pre_[k] = (pre_[k] + bytes[b]) & 0xff
-                    b = b + 1
-                end
-                buff[#buff + 1] = pack('C*', table.unpack(pre_))
+            -- (port: util.pdfUnpredict of lexiftool.util runs these lines in
+            --  C: per row a table.unpack and a pack of cols bytes made most of
+            --  the time of a PDF with an xref stream.  It returns nil and the
+            --  filter byte for the warning -- nil past the end of the data,
+            --  where `shift @bytes` is undef and the loop only gets with a
+            --  negative cols)
+            -- local bytes = { unpack('C*', dict._stream) }
+            -- local pre_ = {}   -- initialize predictor array
+            -- for k = 1, cols do pre_[k] = 0 end
+            -- local buff = {}
+            -- local b = 1       -- (next byte: upstream shifts @bytes)
+            -- while #bytes - b + 1 > cols do
+            --     local v = bytes[b]
+            --     b = b + 1
+            --     if v ~= 2 then
+            --         et:Warn('Unsupported PNG filter ' .. perl.str(v)) -- (yes, PNG)
+            --         return 0
+            --     end
+            --     for k = 1, cols do
+            --         pre_[k] = (pre_[k] + bytes[b]) & 0xff
+            --         b = b + 1
+            --     end
+            --     buff[#buff + 1] = pack('C*', table.unpack(pre_))
+            -- end
+            -- dict._stream = table.concat(buff)
+            local buff, v = pdfUnpredict(dict._stream, cols)
+            if not buff then
+                et:Warn('Unsupported PNG filter ' .. perl.str(v)) -- (yes, PNG)
+                return 0
             end
-            dict._stream = table.concat(buff)
+            dict._stream = buff
 
         elseif filter == '/Crypt' then
 

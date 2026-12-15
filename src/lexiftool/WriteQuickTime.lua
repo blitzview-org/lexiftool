@@ -66,6 +66,7 @@ local tsort = perl.tsort
 local unpack = perl.unpack
 local lc, uc = perl.lc, perl.uc
 local perlStr = perl.str
+local abs, int = perl.abs, perl.int
 local RandomAccess = require('lexiftool.RandomAccess')
 local carray = require('carray')
 -- (Writer.pl's Write, loaded on first use like the other Writer calls here)
@@ -284,7 +285,7 @@ function WriteQuickTime.ConvInvISO6709(val)
         for i = 1, #a do
             if not ExifTool.IsFloat(a[i]) then return nil end
             local lim = table.remove(limit, 1)
-            if lim and math.abs(perl.num(a[i])) > lim then
+            if lim and abs(perl.num(a[i])) > lim then
                 -- upstream `warn`, which lands in the $SIG{'__WARN__'} handler
                 -- ConvInv installs: it sets $evalWarning, and the caller then
                 -- throws the value away -- exactly what an error() does here
@@ -479,14 +480,7 @@ local function SetVarInt(val, n)
     if n == 4 then
         return ExifTool.Set32u(val)
     elseif n == 8 then
-        -- (Writer.Set64u's two-word split, inlined to avoid a top-level
-        --  require of Writer.lua from this function)
-        local hi = math.floor(val / 4294967296)
-        local lo = val - hi * 4294967296
-        if ExifTool.GetByteOrder() == 'MM' then
-            return ExifTool.Set32u(hi) .. ExifTool.Set32u(lo)
-        end
-        return ExifTool.Set32u(lo) .. ExifTool.Set32u(hi)
+        return require('lexiftool.Writer').Set64u(val)
     end
     return ''
 end
@@ -794,7 +788,7 @@ function WriteQuickTime.WriteItemInfo(et, dirInfo, outfile)
                             goto nextItem
                         end
                         if not subTable then subTable = ExifTool.GetTagTable('lexiftool.Exif.Main') end -- luacheck: ignore 321 (as upstream: never set above)
-                        if not proc then proc = Writer.WriteTIFF end
+                        if not proc then proc = ExifTool.WriteTIFF end
                     else
                         hdr = ''
                         subTable = ExifTool.GetTagTable('lexiftool.XMP.Main')
@@ -897,7 +891,7 @@ function WriteQuickTime.WriteItemInfo(et, dirInfo, outfile)
         if name == 'EXIF' then
             hdr = '\0\0\0\6Exif\0\0'
             subTable = ExifTool.GetTagTable('lexiftool.Exif.Main')
-            proc = Writer.WriteTIFF
+            proc = ExifTool.WriteTIFF
         else
             hdr = ''
             subTable = ExifTool.GetTagTable('lexiftool.XMP.Main')
@@ -1423,7 +1417,7 @@ function WriteQuickTime.WriteQuickTime(et, dirInfo, tagTablePtr)
             else
                 tag = QuickTime.PrintableTagID(tag, 3)
                 if size > maxReadLen and got == 0x10000 then
-                    local mb = math.floor(size / 0x100000 + 0.5)
+                    local mb = int(size / 0x100000 + 0.5)
                     errStr = "'" .. tag .. "' atom is too large for rewriting (" .. mb .. ' MB)'
                 else
                     errStr = "Truncated '" .. tag .. "' atom"

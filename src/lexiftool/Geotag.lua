@@ -103,6 +103,7 @@ end
 
 local int = perl.int
 local length = perl.length
+local abs, sqrt = perl.abs, perl.sqrt
 
 -- (port: Perl's `$x || 0`)
 local function or0(v)
@@ -773,7 +774,7 @@ function Geotag.LoadTrackLog(et, val)
             end
             -- make coordinate negative according to reference direction if necessary
             for p in pairs(neg) do
-                if fix[p] ~= nil then fix[p] = -math.abs(num(fix[p], 'abs')) end
+                if fix[p] ~= nil then fix[p] = -abs(fix[p]) end
             end
             if perlTruthy(date) and secs ~= nil and fix.lat ~= nil and fix.lon ~= nil then
                 time = date + secs
@@ -1248,7 +1249,7 @@ function Geotag.ScanOutwards(key, times, points, i, dir, maxSecs)
         i = i + dir
         if i < 0 or i >= #times then break end
         local t = times[i + 1]
-        if math.abs(t - t0) > num(maxSecs) then break end    -- don't look too far
+        if abs(t - t0) > num(maxSecs) then break end    -- don't look too far
         local p = points[t]
         local v = p[key]
         if v ~= nil then return t, p, v end
@@ -1444,11 +1445,11 @@ function Geotag.SetGeoValues(et, val, writeGroup)
             if tt1 - tt0 > num(maxSecs) and (not perlTruthy(p1.span) or not perlTruthy(points[tt0].span) or
                 p1.span ~= points[tt0].span) then
                 -- treat as an extrapolation -- use nearest fix if close enough
-                if math.abs(time - tn) > num(geoMaxExtSecs) then
+                if abs(time - tn) > num(geoMaxExtSecs) then
                     if not perlTruthy(err) then err = 'Time is too far from nearest GPS fix' end
                     if num(verbose) > 2 then
                         et:VPrint(2, '  Nearest fix:     ', Geotag.PrintFixTime(tn), ' (',
-                                  ExifTool.NumStr(int(math.abs(time - tn))), ' sec away)\n')
+                                  ExifTool.NumStr(int(abs(time - tn))), ' sec away)\n')
                     end
                     if perlTruthy(geotag.DateTimeOnly) then fix = { } end
                 else
@@ -1510,7 +1511,7 @@ function Geotag.SetGeoValues(et, val, writeGroup)
                                 end
                             end
                             -- must interpolate cyclical values differently
-                            if cyclical[key] and math.abs(v1 - v0) > 180 then
+                            if cyclical[key] and abs(v1 - v0) > 180 then
                                 -- the acute angle spans the discontinuity, so add
                                 -- 360 degrees to the smaller angle before interpolating
                                 if num(v0, '<') < num(v1, '<') then v0 = v0 + 360 else v1 = v1 + 360 end
@@ -1564,7 +1565,7 @@ function Geotag.SetGeoValues(et, val, writeGroup)
         -- set QuickTime GPSCoordinates
         local coords = ExifTool.NumStr(fix.lat) .. ' ' .. ExifTool.NumStr(fix.lon)
         if alt ~= nil then
-            gpsAlt = math.abs(num(alt, 'abs'))
+            gpsAlt = abs(alt)
             gpsAltRef = (alt < 0) and 1 or 0
             coords = coords .. ' ' .. ExifTool.NumStr(alt)
         end
@@ -1646,7 +1647,7 @@ function Geotag.SetGeoValues(et, val, writeGroup)
                 mm = 3
             elseif fix.hdop ~= nil then
                 if fix.vdop ~= nil then
-                    dop = math.sqrt(num(fix.hdop) * num(fix.hdop) + num(fix.vdop) * num(fix.vdop))
+                    dop = sqrt(num(fix.hdop) * num(fix.hdop) + num(fix.vdop) * num(fix.vdop))
                     mm = 3
                 else
                     dop = fix.hdop

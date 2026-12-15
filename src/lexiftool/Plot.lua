@@ -37,6 +37,7 @@ local length, substr = perl.length, perl.substr
 local ref = perl.ref
 local print, printf = perl.print, perl.printf
 local perlTruthy = perl.truthy
+local abs = perl.abs
 
 local Plot = {}
 Plot.__index = Plot
@@ -605,7 +606,7 @@ function Plot:Draw(fp)
         if px > margin[1] + width + 0.5 then break end
         do
             local h = height
-            if not perlTruthy(dx2) or math.abs(x / dx2 - int(x / dx2 + (x > 0 and 0.5 or -0.5))) < 0.01 then
+            if not perlTruthy(dx2) or abs(x / dx2 - int(x / dx2 + (x > 0 and 0.5 or -0.5))) < 0.01 then
                 printf(fp, "\n<text x='" .. perlStr(px) .. "' y='" .. perlStr(py) .. "'>%g</text>", x)
                 h = h + tpad[2] / 2
             end

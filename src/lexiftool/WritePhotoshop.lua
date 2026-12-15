@@ -21,7 +21,8 @@
 --------------------------------------------------------------------------------
 
 local ExifTool = require('lexiftool')   -- (upstream `use Image::ExifTool qw(:DataAccess :Utils)`)
-local Writer = require('lexiftool.Writer')
+-- (Writer.pl's routines, loaded on first use like upstream's AUTOLOAD)
+local function Writer() return require('lexiftool.Writer') end
 local perl = require('lexiftool.perl')
 local substr = perl.substr
 local carray = require('carray')
@@ -83,9 +84,9 @@ function WritePhotoshop.WritePhotoshop(et, dirInfo, tagTablePtr)
     local newData = carray.new('char')
 
     -- make a hash of new tag info, keyed on tagID
-    local newTags = Writer.GetNewTagInfoHash(et, tagTablePtr)
+    local newTags = Writer().GetNewTagInfoHash(et, tagTablePtr)
 
-    local addDirs, editDirs = Writer.GetAddDirHash(et, tagTablePtr)
+    local addDirs, editDirs = Writer().GetAddDirHash(et, tagTablePtr)
 
     SetByteOrder('MM')     -- Photoshop is always big-endian
 --
@@ -128,10 +129,10 @@ function WritePhotoshop.WritePhotoshop(et, dirInfo, tagTablePtr)
         if newTags[tagID] and type_ == '8BIM' then
             tagInfo = newTags[tagID]
             newTags[tagID] = nil
-            local nvHash = Writer.GetNewValueHash(et, tagInfo)
+            local nvHash = Writer().GetNewValueHash(et, tagInfo)
             -- check to see if we are overwriting this tag
             value = substr(dataPt, pos, size)
-            local isOverwriting = Writer.IsOverwriting(et, nvHash, value)
+            local isOverwriting = Writer().IsOverwriting(et, nvHash, value)
             -- handle special 'new' and 'old' values for IPTCDigest
             if not truthy(isOverwriting) and tagInfo == iptcDigestInfo then
                 local new, old = false, false
@@ -194,7 +195,7 @@ function WritePhotoshop.WritePhotoshop(et, dirInfo, tagTablePtr)
                 }
                 local subTable = ExifTool.GetTagTable(tagInfo.SubDirectory.TagTable)
                 local writeProc = tagInfo.SubDirectory.WriteProc
-                local newValue = Writer.WriteDirectory(et, subdirInfo, subTable, writeProc)
+                local newValue = Writer().WriteDirectory(et, subdirInfo, subTable, writeProc)
                 if newValue ~= nil then
                     if length(newValue) == 0 then goto continue end   -- remove subdirectory entry
                     value = newValue
@@ -228,7 +229,7 @@ function WritePhotoshop.WritePhotoshop(et, dirInfo, tagTablePtr)
         local name = "\0\0"
         if newTags[tagID] then
             tagInfo = newTags[tagID]
-            local nvHash = Writer.GetNewValueHash(et, tagInfo)
+            local nvHash = Writer().GetNewValueHash(et, tagInfo)
             value = et:GetNewValue(nvHash)
             -- handle new IPTCDigest value specially
             if tagInfo == iptcDigestInfo and value ~= nil then
@@ -253,7 +254,7 @@ function WritePhotoshop.WritePhotoshop(et, dirInfo, tagTablePtr)
             }
             local subTable = ExifTool.GetTagTable(tagInfo.SubDirectory.TagTable)
             local writeProc = tagInfo.SubDirectory.WriteProc
-            value = Writer.WriteDirectory(et, subdirInfo, subTable, writeProc)
+            value = Writer().WriteDirectory(et, subdirInfo, subTable, writeProc)
             if not truthy(value) then goto nextTag end
         end
         -- set resource name if necessary
