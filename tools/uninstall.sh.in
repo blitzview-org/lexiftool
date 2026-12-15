@@ -1,0 +1,32 @@
+#!/bin/sh
+# Removes what `make install` installed. Installed as
+# <PREFIX>/share/lexiftool/uninstall.sh.
+# Template: `make install` replaces the @FILES@, @TREES@ and @DIRS@ lines
+# with the installed files, the module directories removed as a whole and
+# the directories of lexiftool's own removed when they are left empty --
+# absolute paths, one per line.
+
+while IFS= read -r f; do
+    if [ -f "$f" ] || [ -L "$f" ]; then
+        echo "rm $f"
+        rm -f "$f"
+    fi
+done <<'END_OF_FILES'
+@FILES@
+END_OF_FILES
+
+while IFS= read -r d; do
+    if [ -d "$d" ]; then
+        echo "rm -r $d"
+        rm -rf "$d"
+    fi
+done <<'END_OF_TREES'
+@TREES@
+END_OF_TREES
+
+while IFS= read -r d; do
+    rmdir "$d" 2>/dev/null && echo "rmdir $d"
+done <<'END_OF_DIRS'
+@DIRS@
+END_OF_DIRS
+exit 0

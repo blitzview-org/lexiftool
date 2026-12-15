@@ -78,9 +78,10 @@ help:
 	@echo "                        modules, the C modules and the shared C API into DESTDIR/PREFIX (default"
 	@echo "                        /usr/local; LIBDIR, LUA_VERSION, LUA_BIN); the rocks come from the system"
 	@echo "                        (or LUA_ROCKS_TREE); the modules as bytecode (INSTALL_BYTECODE=0: sources);"
-	@echo "                        the launcher runs as LUA_BIN -E with these paths baked in"
-	@echo "  make uninstall      - remove what make install installed (same DESTDIR, PREFIX, LIBDIR,"
-	@echo "                        MANDIR, LUA_VERSION)"
+	@echo "                        the launcher runs as LUA_BIN -E with these paths baked in; builds as"
+	@echo "                        you, sudo only when the target is not writable; without DESTDIR"
+	@echo "                        also PREFIX/share/lexiftool/uninstall.sh"
+	@echo "  make uninstall      - run PREFIX/share/lexiftool/uninstall.sh (same PREFIX; sudo when needed)"
 	@echo "  make capi-test-tsan-embedded - C API, embedded build under ThreadSanitizer (podman)"
 	@echo "  make capi-macos     - C API, embedded, macOS universal (podman): liblexiftool.a,"
 	@echo "                        liblexiftool.3.dylib, lexiftool.pc, test programs in"
@@ -581,8 +582,34 @@ INSTALL_LIB = $(DESTDIR)$(LIBDIR)
 INSTALL_INC = $(DESTDIR)$(PREFIX)/include
 INSTALL_MAN = $(DESTDIR)$(MANDIR)/man1
 
+# install builds as the calling user and writes the installation through
+# sudo only when it is not writable (the nearest existing parent of
+# DESTDIR+PREFIX, LIBDIR or MANDIR), so `make install` asks for the password
+# exactly when it is needed and leaves no root-owned files in build/; a
+# PREFIX of one's own or a staged install (DESTDIR) needs no sudo.
+lxt_sudo_for = $(shell for d in "$(1)$(PREFIX)" "$(1)$(LIBDIR)" "$(1)$(MANDIR)"; do \
+    while [ ! -e "$$d" ]; do d=$$(dirname "$$d"); done; \
+    if [ "$$(id -u)" -ne 0 ] && [ ! -w "$$d" ]; then echo sudo; break; fi; done)
+
+# install also puts an uninstaller into the installation,
+# PREFIX/share/lexiftool/uninstall.sh (from tools/uninstall.sh.in, with the
+# paths of this installation), which removes it again without a checkout;
+# `make uninstall` (same PREFIX) runs it. A staged install (DESTDIR, as
+# packaging uses it) gets none: the package manager removes what it
+# installed.
+UNINSTALLER = $(PREFIX)/share/lexiftool/uninstall.sh
+UNINSTALL_FILES = $(PREFIX)/bin/lexiftool $(MANDIR)/man1/lexiftool.1 \
+    $(PREFIX)/share/lua/$(LUA_VERSION)/lexiftool.lua \
+    $(LIBDIR)/lua/$(LUA_VERSION)/lexiftool/sys.so $(LIBDIR)/lua/$(LUA_VERSION)/lexiftool/util.so \
+    $(LIBDIR)/liblexiftool.so.$(CAPI_API) $(LIBDIR)/liblexiftool.so \
+    $(PREFIX)/include/lexiftool.h $(LIBDIR)/pkgconfig/lexiftool.pc $(UNINSTALLER)
+UNINSTALL_TREES = $(PREFIX)/share/lua/$(LUA_VERSION)/lexiftool
+UNINSTALL_DIRS = $(LIBDIR)/lua/$(LUA_VERSION)/lexiftool $(PREFIX)/share/lexiftool
+
 install: sys$(LUA_VERSION) capi-shared
-	@mkdir -p "$(INSTALL_BIN)" "$(INSTALL_LMOD)/lexiftool" "$(INSTALL_CMOD)/lexiftool" \
+	$(eval SUDO := $(call lxt_sudo_for,$(DESTDIR)))
+	@$(if $(SUDO),echo "Installing to $(DESTDIR)$(PREFIX) needs root -- using sudo.",:)
+	@$(SUDO) mkdir -p "$(INSTALL_BIN)" "$(INSTALL_LMOD)/lexiftool" "$(INSTALL_CMOD)/lexiftool" \
 	    "$(INSTALL_LIB)/pkgconfig" "$(INSTALL_INC)" "$(INSTALL_MAN)"
 	@lua=$$(command -v "$(LUA_BIN)") && case "$$lua" in /*) ;; *) false ;; esac || \
 	    { echo "make install: LUA_BIN=$(LUA_BIN) is not an interpreter with an absolute path" >&2; exit 1; }; \
@@ -605,42 +632,43 @@ install: sys$(LUA_VERSION) capi-shared
 	        print "package.cpath = " q(cpath) " .. package.cpath"; done = 1; next } \
 	    { print } \
 	    END { if (!done) { print "make install: no -- @@INSTALL@@ line in bin/lexiftool" > "/dev/stderr"; exit 1 } }' \
-	    bin/lexiftool > "$(INSTALL_BIN)/lexiftool"
-	chmod 755 "$(INSTALL_BIN)/lexiftool"
-	install -m 644 doc/lexiftool.1 "$(INSTALL_MAN)/lexiftool.1"
+	    bin/lexiftool | $(SUDO) tee "$(INSTALL_BIN)/lexiftool" >/dev/null
+	$(SUDO) chmod 755 "$(INSTALL_BIN)/lexiftool"
+	$(SUDO) install -m 644 doc/lexiftool.1 "$(INSTALL_MAN)/lexiftool.1"
 ifeq ($(INSTALL_BYTECODE),0)
 	cd src && find lexiftool.lua lexiftool -type f \( -name '*.lua' -o -name '*.dat' \) | while read -r f; do \
-	    mkdir -p "$(INSTALL_LMOD)/$$(dirname "$$f")" && install -m 644 "$$f" "$(INSTALL_LMOD)/$$f" || exit 1; done
+	    $(SUDO) mkdir -p "$(INSTALL_LMOD)/$$(dirname "$$f")" && $(SUDO) install -m 644 "$$f" "$(INSTALL_LMOD)/$$f" || exit 1; done
 else
-	"$(LUA_BIN)" tools/compile_tree.lua src "$(INSTALL_LMOD)" "$(PREFIX)/share/lua/$(LUA_VERSION)"
+	$(SUDO) "$(LUA_BIN)" tools/compile_tree.lua src "$(INSTALL_LMOD)" "$(PREFIX)/share/lua/$(LUA_VERSION)"
 endif
-	install -m 755 build/$(LUA_VERSION)/lexiftool/sys.so "$(INSTALL_CMOD)/lexiftool/sys.so"
-	install -m 755 build/$(LUA_VERSION)/lexiftool/util.so "$(INSTALL_CMOD)/lexiftool/util.so"
-	install -m 755 $(CAPI_DIR)/liblexiftool.so.$(CAPI_API) "$(INSTALL_LIB)/liblexiftool.so.$(CAPI_API)"
-	ln -sf liblexiftool.so.$(CAPI_API) "$(INSTALL_LIB)/liblexiftool.so"
-	install -m 644 capi/lexiftool.h "$(INSTALL_INC)/lexiftool.h"
-	install -m 644 $(CAPI_DIR)/lexiftool.pc "$(INSTALL_LIB)/pkgconfig/lexiftool.pc"
+	$(SUDO) install -m 755 build/$(LUA_VERSION)/lexiftool/sys.so "$(INSTALL_CMOD)/lexiftool/sys.so"
+	$(SUDO) install -m 755 build/$(LUA_VERSION)/lexiftool/util.so "$(INSTALL_CMOD)/lexiftool/util.so"
+	$(SUDO) install -m 755 $(CAPI_DIR)/liblexiftool.so.$(CAPI_API) "$(INSTALL_LIB)/liblexiftool.so.$(CAPI_API)"
+	$(SUDO) ln -sf liblexiftool.so.$(CAPI_API) "$(INSTALL_LIB)/liblexiftool.so"
+	$(SUDO) install -m 644 capi/lexiftool.h "$(INSTALL_INC)/lexiftool.h"
+	$(SUDO) install -m 644 $(CAPI_DIR)/lexiftool.pc "$(INSTALL_LIB)/pkgconfig/lexiftool.pc"
+	@[ -n "$(DESTDIR)" ] || { \
+	    echo "$(UNINSTALLER)"; \
+	    awk -v files='$(UNINSTALL_FILES)' -v trees='$(UNINSTALL_TREES)' -v dirs='$(UNINSTALL_DIRS)' ' \
+	        function out(l,  a, i, n) { n = split(l, a, " "); for (i = 1; i <= n; i++) print a[i] } \
+	        $$0 == "@FILES@" { out(files); next } $$0 == "@TREES@" { out(trees); next } \
+	        $$0 == "@DIRS@" { out(dirs); next } { print }' tools/uninstall.sh.in | \
+	    { $(SUDO) mkdir -p "$(dir $(UNINSTALLER))" && $(SUDO) tee "$(UNINSTALLER)" >/dev/null; } && \
+	    $(SUDO) chmod 755 "$(UNINSTALLER)"; }
 	@echo "installed lexiftool $(PORT_VERSION) for Lua $(LUA_VERSION) into $(DESTDIR)$(PREFIX)"
 
-# Removes what `make install` installs, given the same DESTDIR, PREFIX,
-# LIBDIR, MANDIR and LUA_VERSION: the files above, the module directories
-# lexiftool/ (whole: bytecode or sources, the .dat files) and the
-# directories named lexiftool when they are empty. The shared library goes
-# with the API version of the checkout's header (LEXIFTOOL_API_VERSION).
-# Directories shared with other software (bin/, share/lua/<ver>/, ...)
-# stay.
+# Runs the uninstaller of the installation under PREFIX, through sudo when
+# the directory of one of the entries it removes is not writable.
 uninstall:
-	@for f in "$(INSTALL_BIN)/lexiftool" "$(INSTALL_MAN)/lexiftool.1" \
-	    "$(INSTALL_LMOD)/lexiftool.lua" \
-	    "$(INSTALL_CMOD)/lexiftool/sys.so" "$(INSTALL_CMOD)/lexiftool/util.so" \
-	    "$(INSTALL_LIB)/liblexiftool.so.$(CAPI_API)" "$(INSTALL_LIB)/liblexiftool.so" \
-	    "$(INSTALL_INC)/lexiftool.h" "$(INSTALL_LIB)/pkgconfig/lexiftool.pc"; do \
-	    if [ -f "$$f" ] || [ -L "$$f" ]; then echo "rm $$f"; rm -f "$$f"; fi; \
-	done
-	@if [ -d "$(INSTALL_LMOD)/lexiftool" ]; then \
-	    echo "rm -r $(INSTALL_LMOD)/lexiftool"; rm -rf "$(INSTALL_LMOD)/lexiftool"; fi
-	@d="$(INSTALL_CMOD)/lexiftool"; \
-	if [ -d "$$d" ] && rmdir "$$d" 2>/dev/null; then echo "rmdir $$d"; fi
+	@u="$(UNINSTALLER)"; \
+	if [ ! -f "$$u" ]; then echo "no $$u: nothing installed under $(PREFIX)" >&2; exit 1; fi; \
+	SUDO=$$(awk '/^END_OF_/ { on = 0; next } on { print } /<<.END_OF_/ { on = 1 }' "$$u" | \
+	    while IFS= read -r f; do \
+	        { [ -e "$$f" ] || [ -L "$$f" ]; } || continue; \
+	        if [ "$$(id -u)" -ne 0 ] && [ ! -w "$$(dirname "$$f")" ]; then echo sudo; break; fi; \
+	    done); \
+	if [ -n "$$SUDO" ]; then echo "Removing lexiftool from $(PREFIX) needs root -- using sudo."; fi; \
+	$$SUDO sh "$$u"
 
 # Performance comparison with the Perl original (tools/bench_cli.sh,
 # doc/benchmark.md): the vendored Perl exiftool against BENCH_LEXIFTOOL, by

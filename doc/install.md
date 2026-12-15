@@ -25,10 +25,19 @@ tools use it), `INSTALL_BYTECODE` (default 1, see below), `LUA_ROCKS_TREE`
 | `liblexiftool.so.<API>`, `.so` link   | `LIBDIR`                                |
 | `lexiftool.h`, `lexiftool.pc`         | `PREFIX/include/`, `LIBDIR/pkgconfig/`  |
 
-`make uninstall`, with the same settings, removes these files again, the
-module directory `PREFIX/share/lua/<ver>/lexiftool/` as a whole and
-`LIBDIR/lua/<ver>/lexiftool/` once it is empty; directories shared with
-other software stay.
+`make install` runs as your user: it builds, and writes the installation
+through `sudo` only when the target (`PREFIX`, `LIBDIR` or `MANDIR`) is not
+writable, so no root-owned files are left in `build/`; a `PREFIX` of your
+own or a staged install needs no `sudo`.
+
+Unless staged with `DESTDIR`, `make install` also installs an uninstaller,
+`PREFIX/share/lexiftool/uninstall.sh`, which knows this installation's
+paths and removes these files again without a checkout: the module
+directory `PREFIX/share/lua/<ver>/lexiftool/` as a whole,
+`LIBDIR/lua/<ver>/lexiftool/` and `PREFIX/share/lexiftool/` once they are
+empty; directories shared with other software stay. `make uninstall` (same
+`PREFIX`) runs it, through `sudo` when needed. A staged install is meant for
+a package, whose package manager removes what it installed.
 
 The modules are installed as bytecode of that Lua version, under their
 module names: Lua loads a binary chunk whatever the file is called, and a
