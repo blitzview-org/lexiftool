@@ -51,12 +51,11 @@
 --               External attributes (upstream bug, not reproduced):
 --               ReadFilesInfo reads the "external" byte of the attributes
 --               property (21) from the outer stream instead of the property
---               buffer, so it sees the id of the next property, and where
---               that is not kEnd it calls ReadUINT64, which 7Z.pm does not
---               define (the reader is ReadUInt64), and dies "Undefined
---               subroutine".  The port reads the byte from the property
---               buffer, as the 7z format defines it, and the data index with
---               ReadUInt64; the external data itself is skipped, as in
+--               buffer, so it swallows the id of the next property and reads
+--               the rest of the header out of step (a modification time
+--               after the attributes is lost, with a warning).  The port
+--               reads the byte from the property buffer, as the 7z format
+--               defines it; external data itself is skipped, as in
 --               upstream's own TODO.  Archives whose attributes come last
 --               (all that 7-Zip writes) give the same tags as exiftool; see
 --               doc/differences.md, "Upstream bugs the port does not
@@ -638,20 +637,22 @@ function _7Z.ReadFilesInfo(et, raf)
             local external
             et:VPrint(0, "File attributes detected.\n")
             local defined = _7Z.ReadBoolean(buffer, numfiles, 1)
-            -- (port: upstream bug, 7Z.pm:606 and 611 -- `$_[0]->Read($external, 1)`
+            -- (port: upstream bug, 7Z.pm:606 -- `$_[0]->Read($external, 1)`
             --  reads the "external" byte from the outer stream instead of the
-            --  property buffer, and `ReadUINT64($buffer)` calls a sub 7Z.pm does
-            --  not define, so exiftool dies once a property other than kEnd
-            --  follows the attributes.  The port reads the byte from the
-            --  property buffer, as for the names (17) and times (20) and as the
-            --  7z format defines it, and the data index with ReadUInt64)
+            --  property buffer, so it swallows the id of the property that
+            --  follows the attributes and reads the rest of the header out of
+            --  step: a modification time (20) after the attributes is lost.
+            --  The port reads the byte from the property buffer, as for the
+            --  names (17) and times (20) and as the 7z format defines it)
             _, external = buffer:Read(1)
+            -- luacheck: push ignore 542
             if ord(external) == 0 then
                 _7Z.ReadAttributes(buffer, numfiles, defined, out_files)
             else
-                local dataindex = _7Z.ReadUInt64(buffer) -- luacheck: ignore dataindex
+                --local dataindex = _7Z.ReadUINT64(buffer)
                 --TODO: try to read external data
             end
+            -- luacheck: pop
         end
         ::continue::
     end

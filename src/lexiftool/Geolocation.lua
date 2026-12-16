@@ -142,9 +142,11 @@ local abs, sqrt, sin, cos, atan2 = perl.abs, perl.sqrt, perl.sin, perl.cos, perl
 
 local VERSION = '1.11'  -- (this is the module version number, not the database version)
 
-local cityList, countryList, regionList, subregionList, timezoneList
-local countryNum, regionNum, subregionNum, timezoneNum -- reverse lookups
-local sortOrder, altNames, langLookup, nCity, featureCodes, featureTypes
+local cityList -- (nil until Geolocation.init has run)
+local countryList, regionList, subregionList, timezoneList, featureCodesList = {}, {}, {}, {}, {}
+local countryNum, regionNum, subregionNum, timezoneNum = {}, {}, {}, {} -- reverse lookups
+local sortOrder, altNames, langLookup, nCity
+local featureCodes, featureTypes = {}, {}
 -- cached city matches
 local lastArgs, lastFound, lastByPop, lastByLat -- luacheck: ignore 231
 local dbVer = '1.03'        -- database version number
@@ -152,7 +154,7 @@ local sortedBy = 'Latitude'
 local pi = 3.1415926536
 local earthRadius = 6371    -- earth radius in km
 -- hard-coded feature codes for v1.02 database
-local featureCodesList = {
+local defFeatureCodes = {
     'Other', 'PPL', 'PPLA', 'PPLA2', 'PPLA3', 'PPLA4', 'PPLA5', 'PPLC',
     'PPLCH', 'PPLF', 'PPLG', 'PPLL', 'PPLR', 'PPLS', 'STLMT', 'PPLX',
 }
@@ -261,19 +263,8 @@ function Geolocation.ReadDatabase(datfile)
         closeFile()
         return 0
     end
-    -- (port: upstream bug, Geolocation.pm:170-205 -- unlike `undef @cityList`
-    --  above (line 156), the four `push @countryList/@regionList/
-    --  @subregionList/@timezoneList, $line` loops never clear the lists
-    --  first.  A GeoDir database that ends inside one of them leaves it
-    --  half filled, and when ReadDatabase then falls back to the bundled
-    --  database (Geolocation.init), the fallback's entries are appended
-    --  onto the leftover ones, shifting every index.  The port clears all
-    --  four here, as it does %featureTypes below (upstream line 207 `undef
-    --  @featureCodes` only empties the list, never the %featureTypes hash
-    --  filled by the same loop))
-    countryList, regionList, subregionList, timezoneList = {}, {}, {}, {}
-    countryNum, regionNum, subregionNum, timezoneNum = {}, {}, {}, {}
     -- read countries
+    countryList = {}
     for _ = 1, math.huge do
         line = readLine()
         if line == nil then err = 1 break end
@@ -283,6 +274,7 @@ function Geolocation.ReadDatabase(datfile)
         if isUserDefined then countryNum[lc(substr(line, 0, 2))] = #countryList - 1 end
     end
     -- read regions
+    regionList = {}
     for _ = 1, math.huge do
         line = readLine()
         if line == nil then err = 1 break end
@@ -292,6 +284,7 @@ function Geolocation.ReadDatabase(datfile)
         if isUserDefined then regionNum[lc(line)] = #regionList - 1 end
     end
     -- read subregions
+    subregionList = {}
     for _ = 1, math.huge do
         line = readLine()
         if line == nil then err = 1 break end
@@ -301,6 +294,7 @@ function Geolocation.ReadDatabase(datfile)
         if isUserDefined then subregionNum[lc(line)] = #subregionList - 1 end
     end
     -- read time zones
+    timezoneList = {}
     for _ = 1, math.huge do
         line = readLine()
         if line == nil then err = 1 break end
@@ -310,7 +304,6 @@ function Geolocation.ReadDatabase(datfile)
         if isUserDefined then timezoneNum[lc(line)] = #timezoneList - 1 end
     end
     -- read feature codes if available
-    featureTypes = {}
     if line ~= nil and line == '\0\0\0\0\x05\n' then
         featureCodesList = {}
         for _ = 1, math.huge do
@@ -325,6 +318,8 @@ function Geolocation.ReadDatabase(datfile)
             end
             featureCodesList[#featureCodesList + 1] = line
         end
+    else
+        featureCodesList = { table.unpack(defFeatureCodes) }
     end
     closeFile()
     if err then

@@ -36,6 +36,7 @@ local valueCondition = ExifTool.valueCondition
 local perl = require('lexiftool.perl')
 local carray = require('carray')
 local matches, subst = perl.matches, perl.subst
+local isMatch = perl.isMatch
 local sprintf = perl.sprintf
 local str = perl.str
 local substr, length = perl.substr, perl.length
@@ -1389,10 +1390,23 @@ CanonCustom.Functions2 = {
         Count = 2,
         Notes = 'models storing two values',
         PrintConv = {
-            ['3 0'] = '3 shots',
-            ['2 1'] = '2 shots',
-            ['5 2'] = '5 shots',
-            ['7 3'] = '7 shots',
+            ['2 0'] = '2 shots (2 0)',
+            ['2 1'] = '2 shots (2 1)',
+            ['3 0'] = '3 shots (3 0)',
+            ['5 0'] = '5 shots (5 0)',
+            ['5 2'] = '5 shots (5 2)',
+            ['7 0'] = '7 shots (7 0)',
+            ['7 3'] = '7 shots (7 3)',
+            OTHER = function(val, inv)
+                if inv then
+                    local c1 = matches(val, [[\((\d+ \d+)\)]])
+                    return c1
+                else
+                    local c1 = matches(val, [[^(\d+)]])
+                    if c1 == nil then return nil end
+                    return c1 .. ' shots (' .. str(val) .. ')'
+                end
+            end,
         },
     } },
     [0x0107] = {
@@ -1572,6 +1586,84 @@ CanonCustom.Functions2 = {
                     return perl.num(m)
                 end,
             },
+        }, {  -- (EOS R3)
+            Name = 'ShutterSpeedRange',
+            Condition = valueCondition(function(_self, _val, _format, count) return count == 6 end),
+            Count = 6,
+            ValueConv = {  -- (NC)
+                function(_self, val) return exp(-val / (1600 * perl.log(2))) end,
+                function(_self, val) return exp(-val / (1600 * perl.log(2))) end,
+                function(_self, val) return exp(-val / (1600 * perl.log(2))) end,
+                function(_self, val) return exp(-val / (1600 * perl.log(2))) end,
+                function(_self, val) return exp(-val / (1600 * perl.log(2))) end,
+                function(_self, val) return exp(-val / (1600 * perl.log(2))) end,
+            },
+            ValueConvInv = {
+                function(_self, val) return perl.int(-perl.log(val) * 1600 * perl.log(2) + 0.5) end,
+                function(_self, val) return perl.int(-perl.log(val) * 1600 * perl.log(2) + 0.5) end,
+                function(_self, val) return perl.int(-perl.log(val) * 1600 * perl.log(2) + 0.5) end,
+                function(_self, val) return perl.int(-perl.log(val) * 1600 * perl.log(2) + 0.5) end,
+                function(_self, val) return perl.int(-perl.log(val) * 1600 * perl.log(2) + 0.5) end,
+                function(_self, val) return perl.int(-perl.log(val) * 1600 * perl.log(2) + 0.5) end,
+            },
+            PrintConv = {  -- (NC)
+                function(_self, val) return 'Mech Shutter: Hi ' .. printExposureTime(val) end,
+                function(_self, val) return 'Lo ' .. printExposureTime(val) end,
+                function(_self, val) return 'Elec 1st Curtain: Hi ' .. printExposureTime(val) end,
+                function(_self, val) return 'Lo ' .. printExposureTime(val) end,
+                function(_self, val) return 'Elec Shutter: Hi ' .. printExposureTime(val) end,
+                function(_self, val) return 'Lo ' .. printExposureTime(val) end,
+            },
+            PrintConvInv = {
+                function(_self, val)
+                    local m = matches(val, [[([\d./]+)$]])
+                    if not m then return 0 end
+                    -- (upstream evals the matched text: a number or a fraction)
+                    local a, b = matches(m, [[^([\d.]*)/([\d.]*)$]])
+                    if a then return perl.num(a) / perl.num(b) end
+                    return perl.num(m)
+                end,
+                function(_self, val)
+                    local m = matches(val, [[([\d./]+)$]])
+                    if not m then return 0 end
+                    -- (upstream evals the matched text: a number or a fraction)
+                    local a, b = matches(m, [[^([\d.]*)/([\d.]*)$]])
+                    if a then return perl.num(a) / perl.num(b) end
+                    return perl.num(m)
+                end,
+                function(_self, val)
+                    local m = matches(val, [[([\d./]+)$]])
+                    if not m then return 0 end
+                    -- (upstream evals the matched text: a number or a fraction)
+                    local a, b = matches(m, [[^([\d.]*)/([\d.]*)$]])
+                    if a then return perl.num(a) / perl.num(b) end
+                    return perl.num(m)
+                end,
+                function(_self, val)
+                    local m = matches(val, [[([\d./]+)$]])
+                    if not m then return 0 end
+                    -- (upstream evals the matched text: a number or a fraction)
+                    local a, b = matches(m, [[^([\d.]*)/([\d.]*)$]])
+                    if a then return perl.num(a) / perl.num(b) end
+                    return perl.num(m)
+                end,
+                function(_self, val)
+                    local m = matches(val, [[([\d./]+)$]])
+                    if not m then return 0 end
+                    -- (upstream evals the matched text: a number or a fraction)
+                    local a, b = matches(m, [[^([\d.]*)/([\d.]*)$]])
+                    if a then return perl.num(a) / perl.num(b) end
+                    return perl.num(m)
+                end,
+                function(_self, val)
+                    local m = matches(val, [[([\d./]+)$]])
+                    if not m then return 0 end
+                    -- (upstream evals the matched text: a number or a fraction)
+                    local a, b = matches(m, [[^([\d.]*)/([\d.]*)$]])
+                    if a then return perl.num(a) / perl.num(b) end
+                    return perl.num(m)
+                end,
+            },
         },
     },
     [0x010d] = {
@@ -1692,6 +1784,7 @@ CanonCustom.Functions2 = {
     [0x0112] = {
         {  -- (5DS)
             Name = 'SameExposureForNewAperture',
+            Condition = function(self) return not isMatch(self.Model, [[EOS R]]) end,
             PrintConv = {
                 [0] = 'Disable',
                 [1] = 'ISO Speed',
@@ -1721,6 +1814,13 @@ CanonCustom.Functions2 = {
             [2] = 'Spot',
             [3] = 'Center-weighted',
         }},
+    },
+    [0x0115] = {  -- (R3)
+        Name = 'SpeedFromMeteringAutoISO',
+        PrintConv = {
+            [0] = 'Restore Auto after metering',
+            [1] = 'Retain speed after metering',
+        },
     },
     [0x0201] = {
         Name = 'LongExposureNoiseReduction',
@@ -2532,6 +2632,10 @@ CanonCustom.Functions2 = {
         Name = 'CustomizeDials',  -- (NC, may be CustomizeM-FnBar)
         -- (too much stuff to decode)
     },
+    [0x0718] = {  -- (R8)
+        Name = 'SwitchMainAndControlDial',
+        PrintConv = disableEnable,
+    },
     [0x080b] = {
         {
             Name = 'FocusingScreen',
@@ -2667,7 +2771,38 @@ CanonCustom.Functions2 = {
     [0x0816] = {  -- (90D,RP)
         Name = 'AudioCompression',
         PrintConv = enableDisable,
-    }
+    },
+    [0x0817] = {  -- (R3)
+        Name = 'SwitchingStillMovie',
+        PrintConv = {
+            [0] = 'Still photo/movie recording',
+            [1] = 'Silent shutter function switching',
+            [2] = 'Disable',
+        },
+    },
+    [0x0818] = {  -- (R3)
+        Name = 'SmartController',
+        Count = 2,
+        PrintConv = { {
+            [0] = 'Enable',
+            [1] = 'Disable vertical only',
+            [2] = 'Disable',
+        },
+            function(_self, val) return 'Sensitivity: ' .. str(val) end,
+        },
+        PrintConvInv = { false, function(_self, val) val = subst(val, [[^.* ]], '') return val end },
+    },
+    [0x0819] = {  -- (R3)
+        Name = 'VerticalSwitchingControls',
+        PrintConv = {
+            [0] = 'Off',
+            [1] = 'On',
+            [2] = 'Disable using lock',
+        },
+    },
+    -- 0x081a - seen: 0 (EOS C50/R50V/R6mkIII) ? TouchShutter?
+    -- 0x081b - seen: 1 (EOS C50/R50V/R6mkIII) ?
+    -- 0x081c - seen: 0 2 (EOS C50/R50V/R6mkIII) ? MFPeeking?
 }
 
 --------------------------------------------------------------------------------

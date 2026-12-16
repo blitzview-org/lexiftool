@@ -758,26 +758,21 @@ FlashPix.ImageInfo = {
     },
     [0x26000004] = 'SpatialFrequencyResponse',
     [0x26000005] = 'CFAPattern',
-    -- (upstream defines 0x27000001 twice: this FilmCategory PrintConv first,
-    --  then the bare 'FilmCategory' string below -- in Perl the later one
-    --  wins, so the PrintConv never takes effect.  Kept here as a comment
-    --  rather than as a second Lua key, which would read as a typo)
---  [0x27000001] = {
---      Name = 'FilmCategory',
---      PrintConv = {
---          [1] = 'Negative B&W',
---          [2] = 'Negative Color',
---          [3] = 'Reversal B&W',
---          [4] = 'Reversal Color',
---          [5] = 'Chromagenic',
---          [6] = 'Internegative B&W',
---          [7] = 'Internegative Color',
---      },
---  },
     [0x26000007] = 'ISO',
     [0x26000008] = 'Opto-ElectricConvFactor',
     [0x27000000] = 'FilmBrand',
-    [0x27000001] = 'FilmCategory',
+    [0x27000001] = {
+        Name = 'FilmCategory',
+        PrintConv = {
+            [1] = 'Negative B&W',
+            [2] = 'Negative Color',
+            [3] = 'Reversal B&W',
+            [4] = 'Reversal Color',
+            [5] = 'Chromagenic',
+            [6] = 'Internegative B&W',
+            [7] = 'Internegative Color',
+        },
+    },
     [0x27000002] = 'FilmSize',
     [0x27000003] = 'FilmRollNumber',
     [0x27000004] = 'FilmFrameNumber',

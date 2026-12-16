@@ -47,9 +47,6 @@
 --               cite on `CmdDialsReverseRotExposureComp` -- is longer than
 --               the limit all by itself and is continued verbatim on the
 --               next line, at the entry's own indent.
---               `SettingsD5100` has upstream key `23.1` twice; Perl keeps the
---               last, luacheck rejects the duplication, so the dead first
---               entry is carried verbatim but commented out.
 --               `%buttonsZ8`/`%buttonsZ9` are upstream's `@EXPORT_OK` hashes
 --               (`Nikon.pm` imports them) and are spread into tag entries,
 --               so they become the `NikonCustom.buttonsZ8()`/
@@ -8138,16 +8135,15 @@ NikonCustom.SettingsD5100 = {
             [4] = '10 min', -- #(NC)
         },
     },
---  (dead in the Perl too -- the 23.1 below overwrites it in the hash)
---    23.1 => { # CSe1-a
---        Name => 'InternalFlash',
---        Mask => 0xc0,
---        PrintConv => {
---            0 => 'TTL',
---            1 => 'Manual',
---        },
---    },
-    [23.1] = { -- CSe1-b
+    [23.1] = { -- CSe1-a
+        Name = 'InternalFlash',
+        Mask = 0xc0,
+        PrintConv = {
+            [0] = 'TTL',
+            [1] = 'Manual',
+        },
+    },
+    [23.2] = { -- CSe1-b
         Name = 'ManualFlashOutput',
         Mask = 0x1f,
         ValueConv = function(_self, val) return 2 ^ (-val / 3) end,

@@ -69,6 +69,7 @@
 --              52) Kai Harrekilde-Petersen private communication
 --              53) Anton Reiser private communication
 --              54) https://github.com/lclevy/canon_cr3
+--              55) Albert Shan private communication
 --              IB) Iliah Borg private communication (LibRaw)
 --              JD) Jens Duttke private communication
 --              JR) Jos Roost private communication
@@ -99,6 +100,12 @@
 --                 (AddCompositeTags); WriteAlso code strings are functions.
 --               - CHECK_PROC => CheckBinaryData is ExifTool.CheckBinaryData
 --                 (in `binaryDataAttrs`).
+--               - SetupVignettingCorr stores Hook code strings
+--                 ('$varSize = N', '$varSize += 0') and RawConv 'undef' in
+--                 the shared VignettingCorr tables; the port stores closures
+--                 with the same effect (a Hook returns the change of
+--                 $varSize, RawConv returns nil), which stay in the table for
+--                 the next file as upstream's strings do.
 --               - String WRITE_PROC/WriteProc names
 --                 ('Image::ExifTool::QuickTime::WriteQuickTime',
 --                 'Image::ExifTool::CanonVRD::WriteCanonDR4') are closures that
@@ -128,6 +135,7 @@ local length = perl.length
 local tr = perl.tr
 local join = perl.join
 local push = perl.push
+local pop = perl.pop
 local quotemeta = perl.quotemeta
 local num = perl.num
 local int = perl.int
@@ -165,6 +173,7 @@ local Canon = {}
 --  Canon.AFTrackingHistory etc., and ProcessCMT3, which the
 --  uuid table also references before its definition, joins the block)
 local WriteCanon, ProcessSerialData, ProcessFilters, ProcessCTMD, ProcessExifInfo
+local ProcessVignettingCorr, WriteVignettingCorr
 local ProcessCMT3
 
 -- (port helper: copy the shared hash into the entry, as Perl's `%hash`
@@ -2291,15 +2300,7 @@ Canon.Main = {
             TagTable = 'lexiftool.Canon.VignettingCorr',
         },
     }, {
-        Name = 'VignettingCorrUnknown1',
-        Condition = valueCondition(function(_self, val) return isMatch(val, [==[^[\x01\x02\x10\x20]]==]) and not isMatch(val, [[^(\0\0\0\0|\x02\x50\x7c\x04)]]) end),
-        SubDirectory = {
-            -- (the size word is at byte 2 in this structure)
-            Validate = function(_self, _val, dirData, subdirStart, size) return Canon.Validate(dirData, subdirStart + 2, size) end,
-            TagTable = 'lexiftool.Canon.VignettingCorrUnknown',
-        },
-    }, {
-        Name = 'VignettingCorrUnknown2',
+        Name = 'VignettingCorrUnknown',
         Condition = valueCondition(function(_self, val) return not isMatch(val, [[^\0\0\0\0]]) end),
         SubDirectory = {
             -- (the size word is at byte 4 for version 3 of this structure, but not always!)
@@ -10001,32 +10002,25 @@ Canon.AFMicroAdj = binaryDataAttrs {
 }
 
 -- Vignetting correction information (MakerNotes tag 0x4015)
-Canon.VignettingCorr = binaryDataAttrs {
+Canon.VignettingCorr = {
+    PROCESS_PROC = false, -- predeclaration, see below for implementation
+    WRITE_PROC = false, -- predeclaration, see below for implementation
+    CHECK_PROC = function() return nil end,
+    VARS = { IS_BINARY = 1 },
+    WRITABLE = 1,
     FORMAT = 'int16s',
     FIRST_ENTRY = 1,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
-    NOTES = 'This information is found in images from newer EOS models.',
+    DATAMEMBER = { 12, 0x68, 0xdc, 0x193 },
     [0] = {
         Name = 'VignettingCorrVersion',
         Format = 'int8u',
         Writable = 0,
     },
-    [2] = {
-        Name = 'PeripheralLighting',
-        PrintConv = offOn,
-    },
-    [3] = {
-        Name = 'DistortionCorrection',
-        PrintConv = offOn,
-    },
-    [4] = {
-        Name = 'ChromaticAberrationCorr',
-        PrintConv = offOn,
-    },
-    [5] = {
-        Name = 'ChromaticAberrationCorr',
-        PrintConv = offOn,
-    },
+    [2] = { Name = 'PeripheralLighting',      PrintConv = offOn },
+    [3] = { Name = 'DistortionCorrection',    PrintConv = offOn },
+    [4] = { Name = 'ChromaticAberrationCorr', PrintConv = offOn },
+    [5] = { Name = 'ChromaticAberrationCorr', PrintConv = offOn },
     [6] = 'PeripheralLightingValue',
     [9] = 'DistortionCorrectionValue',
     -- 10 - flags?
@@ -10034,18 +10028,97 @@ Canon.VignettingCorr = binaryDataAttrs {
         Name = 'OriginalImageWidth',
         Notes = 'full size of original image before being rotated or scaled in camera',
     },
-    [12] = 'OriginalImageHeight',
+    [12] = {
+        Name = 'OriginalImageHeight',
+        Hook = function(_self, _format, varSize) return 1000000 - varSize end,  -- ignore remaining tags by default
+    },
+--
+-- The following offsets and sizes are variable and set by SetupVignettingCorr()
+-- (the ones listed below are from an EOS R6 Mark II without an adapted lens)
+--
+    [0x68] = {
+        Name = 'VignettingCorrParams',
+        Notes = [[
+            the center value 8191 followed by one sample per axis knot; sample divided
+            by 8192 is the relative illumination at that knot.  This and the following
+            tags have variable offsets and sizes
+        ]],
+        Format = 'int16s[16]',
+        Hook = function() return 0 end,
+    },
+    [0xdc] = {
+        Name = 'DistortionCorrAxis',
+        Notes = 'the ascending radius knots shared by the distortion and vignetting params',
+        Format = 'int16s[15]',
+        Hook = function() return 0 end,
+    },
+    [0x193] = {
+        Name = 'DistortionCorrParams',
+        Notes = [[
+            the center value 16384 followed by one sample per axis knot; sample divided
+            by 16384 is the source/corrected radius ratio at that knot
+        ]],
+        Format = 'int16s[16]',
+        Hook = function() return 0 end,
+    },
 }
 
-Canon.VignettingCorrUnknown = binaryDataAttrs {
+Canon.VignettingCorrUnknown = {
+    PROCESS_PROC = false, -- predeclaration, see below for implementation
+    WRITE_PROC = false, -- predeclaration, see below for implementation
+    CHECK_PROC = function() return nil end,
+    VARS = { IS_BINARY = 1 },
+    WRITABLE = 1,
     FORMAT = 'int16s',
     FIRST_ENTRY = 1,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
-    NOTES = 'Vignetting correction from PowerShot models.',
+    DATAMEMBER = { 0, 0x66, 0xda, 0x191, 0x1ce },
     [0] = {
         Name = 'VignettingCorrVersion',
         Format = 'int8u',
         Writable = 0,
+        Hook = function(_self, _format, varSize) return 1000000 - varSize end,  -- ignore remaining tags by default
+    },
+--
+-- The following offsets and sizes are variable and set by SetupVignettingCorr()
+-- (the ones listed below are from an EOS R7)
+--
+    [0x66] = {
+        Name = 'VignettingCorrParams',
+        Notes = [[
+            the center value 8191 followed by one sample per axis knot; sample divided
+            by 8192 is the relative illumination at that knot.  This and the following
+            tags have variable offsets and sizes
+        ]],
+        Format = 'int16s[17]',
+        Hook = function() return 0 end,
+    },
+    [0xda] = {
+        Name = 'DistortionCorrAxis',
+        Notes = 'the ascending radius knots shared by the distortion and vignetting params',
+        Format = 'int16s[16]',
+        Hook = function() return 0 end,
+    },
+    [0x191] = {
+        Name = 'DistortionCorrParams',
+        Notes = [[
+            the center value 16384 followed by one sample per axis knot; sample divided
+            by 16384 is the source/corrected radius ratio at that knot
+        ]],
+        Format = 'int16s[17]',
+        Hook = function() return 0 end,
+    },
+    -- ... except this which is from an EOS R6 Mark II with an adapted EF lens
+    [0x1ce] = {
+        Name = 'DistortionCorrParams2',
+        Notes = [[
+            seen only on the original EOS R6 with adapted EF lenses, whose packet
+            carries two distortion-domain curves instead of one.  How the two combine
+            into the geometric distortion is not yet established, so both curves are
+            extracted as stored
+        ]],
+        Format = 'int16s[17]',
+        Hook = function() return 0 end,
     },
 }
 
@@ -11574,7 +11647,6 @@ function Canon.PrintLensID(printConv, lensType, shortFocal, longFocal, maxApertu
             end
             if #best > 0 then matches_ = best end
         end
-
         Exif.MatchLensModel(matches_, lensModel)
         if #matches_ > 0 then return join(' or ', matches_) end
     elseif truthy(lensModel) and isMatch(lensModel, [[\d]]) then
@@ -12027,7 +12099,7 @@ function ProcessCMT3(et, dirInfo, tagTablePtr)
     -- Note: this won't copy makernotes in the timed metadata since these are stored
     -- separately, but the only records they have that aren't in the static maker notes
     -- (for the M50) are: ColorData9, Flavor, CanonCameraInfoUnknown,
-    -- VignettingCorrUnknown1, Canon_0x4033 and Canon_0x402e
+    -- VignettingCorrUnknown, Canon_0x4033 and Canon_0x402e
     if (truthy(et:Options('MakerNotes')) or (et.REQ_TAG_LOOKUP and et.REQ_TAG_LOOKUP.makernotecanon)) and
         dirInfo.DirLen > 8
     then
@@ -12301,6 +12373,154 @@ end
 Canon.ProcessFilters = ProcessFilters
 
 --------------------------------------------------------------------------------
+-- Setup the VignettingCorr tag table to process the lens-correction curves
+-- from the tag 0x4015 LensPacket (ref 55)
+-- Inputs: 0) ExifTool ref, 1) dirInfo ref, 2) tag table ref
+-- Returns: 1 on success
+-- Notes: The static VignettingCorr table decodes only the ~26-byte header. This
+-- routine sets parameters of the variable tags for the per-shot distortion and
+-- peripheral-illumination curves. The packet comes in four structural layouts; the
+-- leading "version" byte is constant per body but does not identify the layout
+-- (eg. the R6 always writes 96, yet uses it for FLAT2 with RF lenses and the 4th
+-- layout with adapted EF lenses), so the layout is recognized by structure and
+-- confirmed by the 16384 distortion center.  The three "flat/wrapped" layouts
+-- store, at their own int16 offsets, an axis of N ascending radius knots, a
+-- distortion curve (center 16384 + N samples, sample/16384 = source/corrected
+-- radius ratio) and an illumination curve (center 8191 + N samples,
+-- sample/8192 = relative illumination); N is variable (12..22 seen), found from
+-- the ascending axis run.  The 4th layout (the original EOS R6 with adapted EF
+-- lenses) is a summary header + a full block holding an entry count, two
+-- distortion-domain curves and the axis (see inline notes).
+-- (Lua: the Hook code strings this sub stores in the table are closures --
+--  '$varSize = N' returns N - varSize, '$varSize += 0' returns 0 -- and
+--  RawConv 'undef' is a function returning nil; like upstream's strings they
+--  stay in the shared table until the next call replaces them)
+function Canon.SetupVignettingCorr(et, dirInfo, tagTablePtr)
+    local offsets, counts = { }, { }
+    local dataPt = dirInfo.DataPt
+    local start  = truthy(dirInfo.DirStart) and dirInfo.DirStart or 0
+    local size   = dirInfo.DirLen
+    if size == nil then size = length(dataPt) - start end
+    if size < 200 then
+        -- (avoid extracting variable-offset tags)
+        tagTablePtr[tagTablePtr.DATAMEMBER[1]].Hook = function(_self, _format, varSize) return 1000000 - varSize end
+        return 1
+    end
+    -- true if int16 index $_[0] is in bounds and holds the distortion unity center (16384)
+    local ctrOK = function(i) return (i + 1) * 2 <= size and Get16u(dataPt, start + i * 2) == 16384 end
+    -- classify the layout by structure (int16 offsets from the packet start).  The version
+    -- byte is unreliable - eg. v96 is FLAT2 on the R3 but the 4th layout on the R6 - so we
+    -- key on structure and confirm each layout by its distortion center actually being 16384.
+    local szf = Get16u(dataPt, start + 2)      -- stored size (== byte size for the flat layouts)
+    local bpt = Get16u(dataPt, start + 4)      -- 352 for the wrapped layout
+    local hd8 = Get16u(dataPt, start + 16)     -- 0 only when the v0 "0,0" header gap is present
+    -- @offsets = int16 offsets for: 0) VignettingCorrParams, 1) DistortionCorrAxis,
+    -- 2) DistortionCorrParams, 3) DistortionCorrParams2 (or max counts if element 0 is defined)
+    if bpt == 352 and ctrOK(545)                    then offsets = { 246,523,545,22 } -- WRAPPED (v2/v3/v4)
+    elseif szf == size and hd8 ~= 0 and ctrOK(366) then offsets = {  67,183,366,40 } -- FLAT2   (v80/v96/v97)
+    elseif szf == size and hd8 == 0 and ctrOK(368) then offsets = {  69,185,368,16 } -- V0FLAT  (v0)
+    elseif isMatch(et.Model, [[EOS R6$]]) and (Get16u(dataPt, start) & 0xff) == 96 and
+           szf == size and ctrOK(416) and
+           Get16u(dataPt, start + 830) >= 5 and Get16u(dataPt, start + 830) <= 25
+    then
+        -- 4th "summary + full block" layout, gated to the original EOS R6 only (the model
+        -- check above).  So far this layout has only been seen on the R6 with adapted EF
+        -- lenses; we have no sample proving any other R-series body uses it, so we do not
+        -- fire on them.  After a low-res summary header the full block is: an entry count
+        -- (idx 415), then TWO distortion-domain curves, then the axis.  How the two curves
+        -- combine into the geometric distortion is NOT established (summing their deviations
+        -- from 16384 comes close on one EF 24-70 sample set but is not exact), so both curves
+        -- are extracted as stored.  Offsets are located adaptively from the count; the 16384
+        -- centers and the ascending axis guard against a wrong read.  Vignetting in this
+        -- layout is only a low-res summary on a separate axis, so it is not extracted.
+        local cn = Get16u(dataPt, start + 830)     -- idx 415: entry count (= knots + 1)
+        local c1  = 416                            -- first curve (center + knots)
+        local c2  = c1 + cn                        -- second curve (after zero padding)
+        while (c2 + 1) * 2 <= size and Get16u(dataPt, start + c2 * 2) == 0 do c2 = c2 + 1 end
+        local ax  = c2 + cn                        -- axis (after zero padding)
+        while (ax + 1) * 2 <= size and Get16u(dataPt, start + ax * 2) == 0 do ax = ax + 1 end
+        local an = cn - 1
+        if an >= 4 and ctrOK(c2) and (ax + an) * 2 <= size and
+            Get16u(dataPt, start + ax * 2) > 0 and
+            Get16u(dataPt, start + (ax + 1) * 2) > Get16u(dataPt, start + ax * 2)
+        then
+            offsets = { nil, ax, c1, c2 }
+            counts  = { nil, an, cn, cn }
+        end
+    end
+    if truthy(offsets[1]) then
+        local ax = offsets[2]       -- distortion correction axis curve offset
+        local maxN = pop(offsets)   -- recover maxN from the offset list
+        -- count the ascending knot run (variable knot count)
+        local n, prev = 0, 0
+        while n < maxN and (ax + n + 1) * 2 <= size do
+            local a = Get16u(dataPt, start + (ax + n) * 2)
+            if a <= 0 or (n > 0 and a <= prev) then break end
+            prev = a
+            n = n + 1
+        end
+        -- publish the profile (the classifier already confirmed the 16384 unity center)
+        if n >= 4 and (offsets[3] + n + 1) * 2 <= size then
+            counts = { n+1, n, n+1 }
+        end
+    end
+    -- DATAMEMBER elements 1-4 are tag ID's corresponding to @offsets/@counts 0-3.
+    -- Adjust tag offsets and sizes accordingly before processing the binary data:
+    local ids = tagTablePtr.DATAMEMBER
+    if next(counts) == nil then
+        -- ignore all variable tags by setting $varSize past end of record
+        tagTablePtr[ids[1]].Hook = function(_self, _format, varSize) return 1000000 - varSize end
+    else
+        -- (Lua: $i is the 0-based Perl index, element $i of a list is [i+1])
+        for i = 0, #ids - 1 do
+            if offsets[i+1] ~= nil then
+                -- (an undefined $$ids[$i+1] is 0 in Perl's arithmetic and an
+                --  autovivified '' entry for the Format; only the 4-element
+                --  VignettingCorr DATAMEMBER can run past its end, with the R6
+                --  4th layout, which that table's version-0 Condition excludes)
+                local varSize = (offsets[i+1] - (ids[i+2] or 0)) * 2
+                tagTablePtr[ids[i+1]].Hook = function(_self, _format, oldVarSize) return varSize - oldVarSize end
+                if ids[i+2] ~= nil then
+                    tagTablePtr[ids[i+2]].Format = 'int16s[' .. counts[i+1] .. ']'
+                    tagTablePtr[ids[i+2]].RawConv = nil
+                end
+                goto next_id
+            end
+            tagTablePtr[ids[i+1]].Hook = function() return 0 end
+            if not truthy(ids[i+2]) then goto next_id end
+            -- the data block doesn't contain this tag, so ignore this one tag
+            -- by reading a simple integer and disposing of it via RawConv
+            tagTablePtr[ids[i+2]].Format = 'int16s'
+            tagTablePtr[ids[i+2]].RawConv = function() return nil end
+            ::next_id::
+        end
+    end
+    -- process binary data table with the new tag information
+    return 1
+end
+
+--------------------------------------------------------------------------------
+-- Decode the lens-correction curves from the tag 0x4015 LensPacket
+-- Inputs: 0) ExifTool ref, 1) dirInfo ref, 2) tag table ref
+-- Returns: 1 on success
+function ProcessVignettingCorr(et, dirInfo, tagTablePtr)
+    Canon.SetupVignettingCorr(et, dirInfo, tagTablePtr)
+    return ExifTool.ProcessBinaryData(et, dirInfo, tagTablePtr)
+end
+Canon.ProcessVignettingCorr = ProcessVignettingCorr
+
+--------------------------------------------------------------------------------
+-- Write the lens-correction curves from the tag 0x4015 LensPacket
+-- Inputs: 0) ExifTool ref, 1) dirInfo ref, 2) tag table ref
+-- Returns: 1 on success
+function WriteVignettingCorr(et, dirInfo, tagTablePtr)
+    if not et then return 1 end    -- allow dummy access to autoload this package
+    Canon.SetupVignettingCorr(et, dirInfo, tagTablePtr)
+    return ExifTool.WriteBinaryData(et, dirInfo, tagTablePtr)
+end
+Canon.WriteVignettingCorr = WriteVignettingCorr
+
+--------------------------------------------------------------------------------
 -- Write Canon maker notes
 -- Inputs: 0) ExifTool object reference, 1) dirInfo ref, 2) tag table ref
 -- Returns: data block (may be empty if no Exif data) or undef on error
@@ -12324,5 +12544,9 @@ Canon.FilterInfo.PROCESS_PROC = ProcessFilters
 Canon.uuid.CMT3.SubDirectory.ProcessProc = ProcessCMT3
 Canon.CTMD.PROCESS_PROC = ProcessCTMD
 Canon.ExifInfo.PROCESS_PROC = ProcessExifInfo
+Canon.VignettingCorr.PROCESS_PROC = ProcessVignettingCorr
+Canon.VignettingCorr.WRITE_PROC = WriteVignettingCorr
+Canon.VignettingCorrUnknown.PROCESS_PROC = ProcessVignettingCorr
+Canon.VignettingCorrUnknown.WRITE_PROC = WriteVignettingCorr
 
 return Canon

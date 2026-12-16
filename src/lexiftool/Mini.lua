@@ -56,13 +56,14 @@ Mini.Main = {
     TAG_PREFIX = '',
     VARS = { ID_FMT = 'none' },
     NOTES = [[
-        Tags extracted by default from a mif3 low-overhead SlimHEIF 'mini' box. More
-        tags (flags, etc.) are extracted from the mini header when the Unknown
-        option is used. The family 1 group name for these tags is "Mini".
+        Tags extracted by default from a mif3 low-overhead SlimHEIF 'mini' box in
+        HEIF or AVIF files.  More tags (flags, etc.) are extracted from the mini
+        header when the Unknown option is used.  The family 1 group name for these
+        tags is "Mini".
 
         When writing, by default new EXIF and XMP blocks are not compressed unless
         compressed data already exists, but EXIF and XMP are compressed if the API
-        Compress option is set to 1, or uncompressed if set to 0. Compress::Zlib
+        Compress option is set to 1, or uncompressed if set to 0.  Compress::Zlib
         is required to enable this feature.
     ]],
     width_minus1 = { Name = 'ImageWidth', ValueConv = function(_self, val) return val + 1 end },
@@ -108,7 +109,7 @@ Mini.Main = {
 }
 
 --------------------------------------------------------------------------------
--- Get bits from current position in data block
+-- Get bits from current position in data block (most-significant bit first)
 -- Inputs: 0) Bits object (Pos,DataPt,Vars,ExifTool), 1) number of bits to read,
 --         2) tag id (undef to skip bits)
 -- Returns: true on success and stores as tag in $$bits{Vars} and as an ExifTool
@@ -126,7 +127,7 @@ local function GetBits(bits, num, id)
     local val = 0
     while true do
         local n = num
-        if n + b > 8 then n = 8 - b end -- num bits available in this byte
+        if n + b > 8 then n = 8 - b end -- limit to num bits available in this byte
         local mask = 0xff >> b
         local shft = 8 - n - b
         val = (val << n) | ((byte & mask) >> shft)
@@ -146,7 +147,7 @@ local function GetBits(bits, num, id)
 end
 
 --------------------------------------------------------------------------------
--- Set bits at current position in data block
+-- Set bits at current position in data block (most-significant bit first)
 -- Inputs: 0) Bits object (Pos,DataPt,Vars), 1) number of bits to set,
 --         2) tag id (undef to zero bits)
 -- Returns: true on success and writes the bit stream to DataPt

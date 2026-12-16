@@ -1,6 +1,6 @@
 # Differences from exiftool
 
-lexiftool runs the same command lines as `exiftool` 13.68 and gives the same
+lexiftool runs the same command lines as `exiftool` 13.69 and gives the same
 output (checked byte for byte against the Perl original, over its test
 images and a corpus of camera sample images). Where it cannot, because the
 original runs Perl code that the user supplies, it says so instead of
@@ -147,14 +147,17 @@ and the remaining limits are in [configuration.md](configuration.md).
   at .../Writer.pl line N` (writing a Leica JPEG whose trailer position is
   unknown). lexiftool prints the first as `Internal error at (eval) line
   1.` and gives no interpreter warning for the second; the written file is
-  the same.
+  the same. Nor does it warn where a user-defined Shortcut is a hash
+  reference, which exiftool's `GetValue` takes for a tag information hash
+  with no conversion type (`Use of uninitialized value $type in string ne
+  at .../ExifTool.pm line N.`).
 - Inside a tag conversion the location is cut off (exiftool reports
   `Use of uninitialized value in pattern match (m//) in
   Minolta:Saturation (ValueConvInv)`), and lexiftool gives the same text.
 
 ## `-ver -v`
 
-- `-ver` prints `13.68`, as exiftool.
+- `-ver` prints `13.69`, as exiftool.
 - `-ver -v` prints `Perl version` as the Lua version, adds a line
   `lexiftool port IDENTITY, Lua X.Y.Z, bytecode yes|no` (IDENTITY a
   `git describe` of the form `vTAG-N-gHASH`, baked in by the build; for
@@ -432,32 +435,14 @@ upstream line recognizable and names the bug in a comment.
 
 - **7z archives, file attributes** (`7Z.pm`, `ReadFilesInfo`, attributes
   property): exiftool reads the attributes' "external" byte from the outer
-  header stream instead of the property's own data, so it sees the id of
-  the property that follows. Where that is not the end marker, it calls
-  `ReadUINT64`, which `7Z.pm` does not define (its reader is `ReadUInt64`),
-  and dies with `Undefined subroutine &Image::ExifTool::7Z::ReadUINT64`.
-  lexiftool reads the byte from the property data, as the 7z format defines
-  it, and lists the archive's files. Archives that 7-Zip writes put the
-  attributes last and give the same output in both; only an archive with
-  another property after the attributes differs.
-- **HEIF/AVIF alternatives group, verbose output** (`QuickTime.pm`,
-  `ParseAlternatives`): an `altr` entity group holds the group ID, the
-  number of entities and then the entity IDs, but exiftool reads the
-  entity IDs one field early, so the `-v` line `Group N alternatives:`
-  starts with the entity count and drops the last entity ID (and the
-  length check is four bytes short). lexiftool reads the IDs after the
-  count. Only the verbose output differs; no tag is extracted.
-- **Geolocation database, truncated `-api GeoDir` file** (`Geolocation.pm`,
-  `ReadDatabase`): the loops that read the country, region, subregion and
-  time zone lists never clear them first, unlike the city list just above.
-  A database given with `-api GeoDir` that ends partway through one of
-  those lists leaves it half filled; when `ReadDatabase` then fails and
-  falls back to the bundled database, the fallback's entries are appended
-  onto the leftover ones instead of replacing them, so every index into
-  those lists is off by the leftover count and exiftool reports the wrong
-  country, region, subregion or time zone for every city. lexiftool clears
-  all four lists (and the feature-type lookup filled alongside the fourth)
-  before reading them, so the bundled database's indices come out right.
+  header stream instead of the property's own data, so it swallows the id
+  of the property that follows and reads the rest of the header out of
+  step. A modification time after the attributes is lost that way, with
+  the warning `Error extracting value for ModifyDate`. lexiftool reads the
+  byte from the property data, as the 7z format defines it, and extracts
+  `ModifyDate`. Archives that 7-Zip writes put the attributes last and give
+  the same output in both; only an archive with another property after the
+  attributes can differ.
 - **MISB Segment and Amend sets** (`MISB.pm`, UAS Datalink tags 100 and
   101): their tags are meant to carry the family 1 group name `Segment` or
   `Amend` (the tag table's notes say so, and the entries set `SetGroup1`),
@@ -475,21 +460,11 @@ upstream line recognizable and names the bug in a comment.
   can end up in that set's group. lexiftool gives each of these tags the
   group of its own set, as the notes of each set state.
 - **Photoshop document data warnings** (`Photoshop.pm`,
-  `ProcessDocumentData`, the ImageSourceData of a TIFF): the loop over the
-  resources declares its own `$err`, which hides the one the warning after
-  the loop reads, so a resource whose size runs past the end of the data,
-  a failed read or a failed seek ends the loop silently. lexiftool warns
-  `Truncated photoshop resource`, `Error reading photoshop resource` or
-  `Seek error` as the code intends; the tags are the same.
-- **XMP in a Fujifilm RAF, `StrictXMP`** (`FujiFilm.pm`, `WriteRAF`): to
-  rewrite the JPEG embedded in a RAF, exiftool switches the file type to
-  JPEG but not the first element of its directory path (as `SigmaRaw.pm`
-  does for the JPEG in an X3F), so the XMP check sees the path
-  `RAF-APP1-XMP` instead of the standard `JPEG-APP1-XMP`. With the default
-  `StrictXMP` option exiftool then warns `Not editing non-standard XMP at
-  RAF-APP1-XMP` and leaves a RAF unchanged when asked to write XMP tags
-  (with `-api StrictXMP=0` it edits them with a warning). lexiftool
-  switches the path too and writes the RAF's XMP without a warning.
+  `ProcessDocumentData`, the ImageSourceData of a TIFF): an error reading a
+  resource header (such as `Bad resource type`) is warned in the loop over
+  the resources and again after it, so exiftool counts the one warning
+  twice (`Bad resource type [x2]`). lexiftool warns it once; the `-v`
+  output, which shows a repeated warning only once, is the same.
 - **Tag table build, IMAPB warning** (`BuildTagLookup.pm`): the warning for
   an IMAPB tag missing `Min`/`Max` reads `"... - $short name"`, missing the
   `$` that the identical warning just above it (`Min must be less than

@@ -561,19 +561,18 @@ Samsung.Type2 = {
         RawConv = function(self, val, _tag, _valKeys, tagInfo) return Samsung.Crypt(self, val, tagInfo, -1) end,
         RawConvInv = function(self, val, tagInfo) return Samsung.Crypt(self, val, tagInfo, 1) end,
     },
-    -- (upstream Samsung.pm:523/529 lists 0xa025 twice -- see above)
-    -- luacheck: push ignore 314
-    [0xa025] = { -- (PostAEGain?)
-        Name = 'DigitalGain', -- #IB
-        Writable = 'int32u',
-        RawConv = function(self, val, _tag, _valKeys, tagInfo) return Samsung.Crypt(self, val, tagInfo, 6) end,
-        RawConvInv = function(self, val, tagInfo) return Samsung.Crypt(self, val, tagInfo, -6) end,
-    },
     [0xa025] = { -- #IB
-        -- luacheck: pop
         Name = 'HighlightLinearityLimit',
         Writable = 'int32u',
+        Notes = 'only valid for some models',
     },
+    -- the meaning of 0xa025 is different for some models (ref IB), but which?:
+    -- [0xa025] = { -- (PostAEGain?)
+    --     Name = 'DigitalGain', -- #IB
+    --     Writable = 'int32u',
+    --     RawConv = function(self, val, _tag, _valKeys, tagInfo) return Samsung.Crypt(self, val, tagInfo, 6) end,
+    --     RawConvInv = function(self, val, tagInfo) return Samsung.Crypt(self, val, tagInfo, -6) end,
+    -- },
     [0xa028] = { -- #2/PH
         Name = 'WB_RGGBLevelsBlack',
         Writable = 'int32s',

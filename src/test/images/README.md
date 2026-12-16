@@ -146,6 +146,7 @@ then every other `@fileTypes` entry after its `%magicNumber` test.
 | `lex_Photoshop_Annotations.psd` | by a one-off script (see below) | the global tagged blocks of `Photoshop.ProcessLayersAndMask` (a skipped, padded block before `Anno`), `ProcessAnnotations` (text notes in UTF-16 with a surrogate pair and in Latin, a sound note, an unknown type, a text length past the record, a truncated last note; PDF dates with and without a time zone), `ReadResource` | golden (`psd-anno-*`) |
 | `lex_Photoshop_Annotations.psb` | the same as a PSB (see below) | the 8-byte sizes of `Photoshop.ReadResource`: an `8B64` block in the layer records, a PSB-only `FMsk` global block | golden (`psd-anno-*`) |
 | `lex_Photoshop_DocumentData.tif` | by a one-off script (see below) | `Photoshop.ProcessDocumentData` with little-endian `MIB8` resources (an unknown one, `Layr` with one layer through `ProcessLayers`) and a last resource whose size runs past the end of the data | golden (`psd-anno-*`) |
+| `lex_Photoshop_DocumentDataBadType.tif` | from `ExifTool.tif` by exiftool (see below) | a resource of `Photoshop.ProcessDocumentData` with an unknown signature: "Bad resource type", which exiftool warns twice (known deviation `upstream-fix`, `doc/differences.md`) | golden (`psd-anno-*`) |
 | `lex_MakerNotes_BadOffsets.jpg` | from `Olympus.jpg`: out-of-entry value offsets of the maker note IFD +7 | offset analysis and `-fixBase` override of `MakerNotes.FixBase` | golden |
 | `lex_MakerNotes_CanonFooter.jpg` | from `Canon1DmkIII.jpg`: maker note value offsets and footer offset -4 | Canon footer branch of `MakerNotes.FixBase` | golden |
 | `lex_MakerNotes_EntryBased.jpg` | from `Olympus.jpg`: value offsets rewritten relative to their entry | entry-based branch of `MakerNotes.FixBase` | golden |
@@ -208,6 +209,14 @@ Little-endian TIFF, a 1x1 8-bit gray strip and `ImageSourceData` (0x935c):
 padded to 8), `Layr` (one layer: rectangle 0 0 1 1, no channels, name
 `Ebene`, a `lyid` block = 7) and `Txt2` claiming 1000 bytes where 4 follow.
 
+### `lex_Photoshop_DocumentDataBadType.tif`
+
+`ExifTool.tif` with `ImageSourceData` written by
+`exiftool -ImageSourceData<=dd.bin -o OUT ExifTool.tif`, where `dd.bin` is
+`Adobe Photoshop Document Data Block\0` followed by one resource header
+with the signature `XXXX`, the tag `abcd`, the size 4 (big-endian) and the
+data `data` (52 bytes).
+
 ### `lex_PNG_LargeICC.png`
 
 IHDR/IDAT/IEND of `PNG.png` with `iCCP` (name `Lexi Gray`) before the IDAT,
@@ -252,15 +261,17 @@ Hand-built files for module-local checks that only `-validate` reaches.
 | `lex_7Z_EncodedHeader.7z` | 7-Zip, six entries, LZMA1 header | `7Z.Process7Z` encoded header: `ReadStreamsInfo`, `GetDecompressor`, `ReadData`, `Decompress` | golden |
 | `lex_7Z_PlainHeader.7z` | 7-Zip, one file `a.txt` | plain header | golden |
 | `lex_7Z_Encrypted.7z` | 7-Zip, `-pLexi -mhe=on` | 7zAES header coder, `GetDecompressor` gives up | golden |
-| `lex_7Z_ExternalAttr.7z` | from `lex_7Z_PlainHeader.7z`: empty kDummy property after the attributes | attributes not last in `7Z.ReadFilesInfo`; upstream dies (known deviation `upstream-bug`) | golden |
+| `lex_7Z_ExternalAttr.7z` | from `lex_7Z_PlainHeader.7z`: empty kDummy property after the attributes | attributes not last in `7Z.ReadFilesInfo`, the external branch | golden |
+| `lex_7Z_AttrBeforeTime.7z` | from `lex_7Z_PlainHeader.7z`: the modification time moved after the attributes | attributes followed by another property in `7Z.ReadFilesInfo`; exiftool loses the modification time (known deviation `upstream-fix`, `doc/differences.md`) | golden |
 
 Written by `7z a ARCHIVE FILES` (default settings). The encoded archive
 holds a directory `sub`, an empty `empty.dat`, `f1.txt`..`f3.txt`
 (`file 1\n`..) and `sub/e.txt`, modified 2019-05-05 05:05:05 and
 2021-01-11/02-12/03-13 (Europe/Berlin); `a.txt` holds `hello\n`, modified
 2020-01-02 03:04:05. For `lex_7Z_ExternalAttr.7z` the next header size and
-both CRCs were fixed up after inserting the property (7-Zip still tests it
-as correct). The reference Perl needs `Compress::Raw::Lzma`.
+both CRCs were fixed up after inserting the property, for
+`lex_7Z_AttrBeforeTime.7z` (same size) both CRCs after swapping the two
+properties (7-Zip still tests both as correct). The reference Perl needs `Compress::Raw::Lzma`.
 
 ## Rawzor
 
@@ -286,7 +297,7 @@ data follow.
 | `lex_Geolocation_GeoDirPm/` (`GeoLang/ru.pm`) | the same `ru.pm` alone | both tools read the `.pm` (lexiftool as data) | golden, `test_cli_port` |
 | `lex_Geolocation_GeoDirLua/` (`GeoLang/ru.lua`, `GeoLang/ru.pm`) | the full `ru.lua` beside a `ru.pm` with only the `'Spain'` entry | lexiftool takes the `.lua` (deliberate difference, no golden comparison) | `test_cli_port` |
 | `lex_Geolocation_GeoDirTrunc/` (`Geolocation.dat`) | from the bundled `Geolocation.dat`: the header with a city count of 2, the comment line, the first two city records and the end marker of the city list, nothing after it | a truncated database in `Geolocation.ReadDatabase`: "Error reading ... (truncated file?)", then the bundled database | golden (`api-geodir-trunc`) |
-| `lex_Geolocation_GeoDirTruncList/` (`Geolocation.dat`) | the same city section as `lex_Geolocation_GeoDirTrunc/`, followed by the bundled database's first five country records (`AD`..`AI`), without the end marker of the country list | a database truncated inside the country list, where exiftool's `ReadDatabase` never clears it before falling back to the bundled database: the leftover records shift every index into it (upstream bug, `doc/differences.md`) | golden (`api-geodir-trunc-list`) |
+| `lex_Geolocation_GeoDirTruncList/` (`Geolocation.dat`) | the same city section as `lex_Geolocation_GeoDirTrunc/`, followed by the bundled database's first five country records (`AD`..`AI`), without the end marker of the country list | a database truncated inside the country list: `ReadDatabase` clears the list before it falls back to the bundled database, so no leftover records shift the indices into it | golden (`api-geodir-trunc-list`) |
 
 `ru.pm` is an extract of `Geolocation500/GeoLang/ru.pm` from
 <https://exiftool.org/geolocation.html>, lines copied verbatim: the header,
@@ -441,6 +452,11 @@ is a hand-built 1x1 8-bit TIFF whose strip byte ends the data at offset 111.
 | `lex_Canon_AFTrackingR10.jpg` | the same for an EOS R10: 64-byte records with the raw centre only (one out of range) | `Canon.AFTrackingHistory128` layout 2 | golden (`canon-nikon-*`) |
 | `lex_Canon_FirmInfo5DmkIII.jpg` | the same for an EOS 5D Mark III: CameraInfo of pseudo-random bytes without digits, firmware string at 0x242 | `Canon.FindFirmVer` with a lookup (CanonFirm 4 for the Hooks of CameraInfo5DmkIII) | golden (`canon-nikon-*`) |
 | `lex_Canon_FirmInfoUnknown.jpg` | the same for an EOS-1D X, firmware string at 0x290 | `Canon.FindFirmVer`: offset not in the lookup, warning, CanonFirm 0 | golden (`canon-nikon-*`) |
+| `lex_Canon_VignettingCorrWrapped.jpg` | `Writer.jpg` image data + EXIF by a one-off script: EOS R7 maker notes holding only tag 0x4015, a 1200-byte LensPacket with version byte 2 in the wrapped layout (352 at int16 index 2, distortion center 16384 at index 545, 12 ascending axis knots at 523, illumination curve at 246) | `Canon.SetupVignettingCorr` wrapped layout (knot count from the ascending run) in the `VignettingCorrUnknown` table; writing the curve tags | golden (`canon-nikon-*`, `d-canon-vignetting*`) |
+| `lex_Canon_VignettingCorrR6EF.jpg` | the same for an EOS R6: a 1000-byte LensPacket with version byte 96 in the 4th "summary + full block" layout (entry count 10 at int16 index 415, two distortion curves at 416 and, after zero padding, 430, 9 axis knots after more padding at 442) | `Canon.SetupVignettingCorr` 4th layout: `VignettingCorrParams` read as one int16s and dropped by RawConv, `DistortionCorrParams2`; the table changes carried into the next file | golden (`canon-nikon-*`, `d-canon-vignetting*`) |
+| `lex_Nikon_NEFInfo.jpg` | `Writer.jpg` image data + EXIF by a one-off script: IFD0 tag 0xc7d5 (`NikonNEFInfo`, in SubIFD1 of Z-series NEFs) holding a big-endian IFD with the four lens-correction blocks 0x05-0x08, rational64s coefficients (some negative) with the camera's denominators | `Nikon.DistortionInfo`/`VignetteInfo` (the coefficients and `VignetteAppliedStrength`), `ChromaticAberrationInfo`, `OpticalCenterShift`; `ByteOrder => 'Unknown'` against the little-endian TIFF | golden (`canon-nikon-*`) |
+| `lex_Leica_AFConfiguration.jpg` | `Writer.jpg` image data + EXIF by a one-off script: LEICA SL3 maker notes `LEICA\0\x1a\0` (`MakerNoteLeica5`) with entries 0x0404 (int8u[4]), 0x0418 (int16u[2]), 0x041e, 0x044d (rational64s[2]) | `Panasonic.Leica5` `AFConfiguration` (BinaryData subdirectory), `RawImageSize`, `AFModeSelector`, `AFPointPosition`; writing them | golden (`canon-nikon-*`, `d-leica-afconfig-w`) |
+| `lex_PanasonicRaw_FocusDistance.rw2` | from `Panasonic.rw2` by a one-off script: IFD0 entries 0x0116, 0x0118, 0x0119, 0x011a turned into four `CameraIFD` entries (0x0120) pointing to small TIFFs appended to the file, each holding only 0x1106 `FocusDistance`: 2500, 0x7fffffff, 50, 0 | `PanasonicRaw.CameraIFD` `FocusDistance`: each PrintConv branch, the RawConv dropping 0 | golden (`canon-nikon-*`) |
 | `lex_DJI_Protobuf.mp4` | by a one-off script: MP4 with one `djmd` timed-metadata track, nine samples of the protocols `dvtm_ac204`, `dvtm_ac203`, `dvtm_NEO2`, `dvtm_ac206` (with the Action 6 tags IMUSamplingRate, SensorFrameRate, ColorMode, Barometer, FocalLength and FNumber), `dvtm_Lito_X1`, `dvtm_wm260`, `dvtm_pm320`, `dvtm_Air3s` (GPS in degrees and radians, a LEN record for an `unsigned` tag) and a truncated one | `DJI.Protobuf` incl. the tags re-used for similar protocols and the `CoordUnits` conditions; `Protobuf.ProcessProtobuf` (protobuf-only formats, numbered sub-tables, unknown-tag prefix, truncation warning) | golden (`dji-*`) |
 | `lex_Garmin_DevFields.fit` | by a one-off script: FIT file with two developer data IDs that both define a field `speed`, float32/float64/uint64 developer fields holding the invalid value in turn, and the new Split, SplitSummary, CoursePoint, SensorSettings and GPSEvent fields | developer-field names made unique and the NaN/invalid-value test in `Garmin.ProcessFIT` | golden (`garmin-*`) |
 | `lex_XMP_ExifEX31.xmp` | by hand: the Exif 3.1 `exifEX` properties (structures `LearningOptOutIn`, `DevelopmentType`) and a `dc:title` with malformed UTF-8 (lone bytes, an overlong and a surrogate sequence, a truncated character at the end) | `XMP.exifEX`; `XMP.FixUTF8` in the JSON/XML output and when writing | golden (`xmp-exifex-*`, `w-xmp-fixutf8`) |
@@ -460,7 +476,7 @@ is a hand-built 1x1 8-bit TIFF whose strip byte ends the data at offset 111.
 | `lex_Mini_Trailing.avif` | `Mini.avif` with one byte appended to the `mini` box | chunk sizes not adding up: "Unexpected mini box size" on reading, "Format error in mif3 mini box" on writing | golden (`mini-*`, `w-mini-*`) |
 | `lex_Red_LargeDir.r3d` | by a one-off script from `Red.r3d`: RED2 header and `rdi` record, then a Red directory of about 3 kB (2048 <= length < 10000) holding the tags new in Red.pm 1.05 (camera position, clip ID, LUT, audio file, ND filter, exposure time, tint, contrast, tone map, lens mount, pipeline, ND stops with two values, sensor size, firmware revision, near/far focus distances incl. infinity, frame rates, focal length) and a 2400-byte format-7 tag | directory length sanity check of `Red.ProcessR3D`; the new `Red.Main` tags and conversions | golden (`red-*`) |
 | `lex_Red_XE.r3d` | the same directory without the padding tag, starting with tag 0x10ad (length 0x0f) as in RED XE files, the directory length word set to 0xffff | directory search for `\0\x0f\x10\xad` in `Red.ProcessR3D`, "This R3D file is different" warning | golden (`red-*`) |
-| `lex_Jpeg2000_JXLOrient.jxl` | `cjxl` 0.11 (lossless JPEG transcoding) of a 24x16 JPEG with EXIF Orientation 6: container with the codestream split into two `jxlp` boxes, `jbrd`, Brotli `Exif` | `Jpeg2000.ProcessJXLCodestream` as the `JXL` table's proc: Orientation from the codestream, the second `jxlp` box skipped | golden (`j2k-*`, `jxl-n`, `w-j2k-*`) |
+| `lex_Jpeg2000_JXLOrient.jxl` | `cjxl` 0.11 (lossless JPEG transcoding) of a 24x16 JPEG with EXIF Orientation 6: container with the codestream split into two `jxlp` boxes, `jbrd`, Brotli `Exif` | `Jpeg2000.ProcessJXLCodestream` as the `JXL` table's proc: Orientation from the codestream, the second `jxlp` box skipped; when writing, the `jbrd` box (an Exif edit before a `jxlp` box is a minor error, `-m` deletes `jbrd`) | golden (`j2k-*`, `jxl-n`, `w-j2k-*`, `w-jxl-jbrd*`) |
 | `lex_Jpeg2000_JXLCodestream.jxl` | `cjxl` 0.11 (lossy, `--container=0`) of the same JPEG: bare codestream with Orientation 6 | `Jpeg2000.ProcessJXLCodestream` called from `ProcessJXL`; wrapping for writing | golden (`j2k-*`, `jxl-n`, `w-j2k-*`, `w-jxl-wrap-orient`) |
 | `lex_Samsung_STMN.jpg` | by hand: STMN maker notes with a Samsung IFD at tag 11 | Samsung STMN, `-htmlDump` header | golden |
 | `lex_Samsung_Type2.jpg` | by hand: type-2 maker notes with EncryptionKey and encrypted tags | Samsung decryption and conversions | golden |

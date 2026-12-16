@@ -234,19 +234,15 @@ Flash.Meta = {
         PrintConv = function(_self, val) return ExifTool.ConvertDuration(val) end,
     },
     stereo        = { Name = 'Stereo',          Groups = { [2] = 'Audio' } },
-    -- luacheck: push ignore 314
-    totalduration = { -- (youtube)
-        Name = 'TotalDuration',
-        PrintConv = function(_self, val) return ExifTool.ConvertDuration(val) end,
-    },
     totaldatarate = { -- (youtube)
         Name = 'TotalDataRate',
         ValueConv = function(_self, val) return val * 1000 end,
         PrintConv = function(_self, val) return int(val + 0.5) end,
     },
-    -- (upstream lists 'totalduration' twice; the later plain entry wins)
-    totalduration = 'TotalDuration',
-    -- luacheck: pop
+    totalduration = { -- (youtube)
+        Name = 'TotalDuration',
+        PrintConv = function(_self, val) return ExifTool.ConvertDuration(val) end,
+    },
     videocodecid  = 'VideoCodecID',
     videodatarate = {
         Name = 'VideoBitrate',

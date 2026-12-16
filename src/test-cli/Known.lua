@@ -99,63 +99,41 @@ for _, label in ipairs({ 'dump-v', 'dump-v2', 'dump-v3', 'dump-v5' }) do
 end
 
 -- ReadFilesInfo in 7Z.pm reads the "external" byte of the attributes from the
--- outer stream and then calls the undefined ReadUINT64, so exiftool dies on
--- lex_7Z_ExternalAttr.7z (lex_7Z_PlainHeader.7z with an empty kDummy property
--- after the attributes); read correctly, the archive gives the same tags as
--- lex_7Z_PlainHeader.7z, apart from the file name and size and, in -v3, the
--- header size.
-Known.WHY_7Z_ATTR = '7Z.pm ReadFilesInfo reads the attributes\' "external" byte from the wrong stream ' ..
-    'and calls the undefined ReadUINT64, so exiftool dies; the port reads the archive as the 7z format defines it'
-for _, label in ipairs({ 'default', 'a-u-ee-G1', 'imageDataHash', 'archive-v3', 'archive-j' }) do
-    Known.GOLDEN['read/' .. label .. '/lex_7Z_ExternalAttr.7z'] = {
-        form = 'upstream-bug', twin = 'lex_7Z_PlainHeader.7z',
-        subst = { { 'lex_7Z_PlainHeader.7z', 'lex_7Z_ExternalAttr.7z' },
-                  { 'File Size                       : 124 bytes',
-                    'File Size                       : 126 bytes' },
-                  { '"FileSize": "124 bytes"', '"FileSize": "126 bytes"' },
-                  { '  FileSize = 124\n', '  FileSize = 126\n' },
-                  { 'NextHeaderSize: 82\n', 'NextHeaderSize: 84\n' } },
-        die = { 'Undefined subroutine &Image::ExifTool::7Z::ReadUINT64 called at <FILE> line <N>.' },
-        why = Known.WHY_7Z_ATTR }
+-- outer stream instead of the property buffer, so it swallows the id of the
+-- property that follows and reads the rest of the header out of step
+-- (doc/differences.md). lex_7Z_AttrBeforeTime.7z (lex_7Z_PlainHeader.7z with
+-- the modification time moved after the attributes) loses its ModifyDate
+-- that way, with a warning.
+Known.WHY_7Z_ATTR = '7Z.pm ReadFilesInfo reads the attributes\' "external" byte from the outer stream, so the ' ..
+    'property after the attributes (here the modification time) is lost; the port reads it from the property'
+local Z7_ATTR_HUNKS = {
+    ['read/default'] = { file = 'stdout.txt',
+        ref = { 'Warning                         : Error extracting value for ModifyDate' },
+        test = { 'Modify Date                     : 2020:01:02 02:04:05+00:00' } },
+    ['read/archive-j'] = { file = 'stdout.txt',
+        ref = { '  "Warning": "Error extracting value for ModifyDate",' },
+        test = { '  "ModifyDate": "2020:01:02 02:04:05+00:00",' } },
+    ['read/archive-v3'] = { file = 'stdout.txt',
+        ref = { '  Warning = Error extracting value for ModifyDate' },
+        test = { 'Last write time detected.',
+                 '  ModifyDate = 1577930645' } },
+    ['read/imageDataHash'] = { file = 'stderr.txt',
+        ref = { 'Warning: Error extracting value for ModifyDate - in/lex_7Z_AttrBeforeTime.7z' },
+        test = {} },
+}
+for c, hunk in pairs(Z7_ATTR_HUNKS) do
+    Known.GOLDEN[c .. '/lex_7Z_AttrBeforeTime.7z'] = {
+        form = 'upstream-fix', why = Known.WHY_7Z_ATTR,
+        edits = { [hunk.file] = { { ref = hunk.ref, test = hunk.test } } } }
 end
-
--- QuickTime.pm ParseAlternatives reads the entity IDs of an 'altr' entity
--- group from offset 8, where the entity count is, so its -v line starts
--- with the count and drops the last ID (doc/differences.md). QuickTime.avif
--- and lex_QuickTime_IlocV1.avif group the items 2 and 1 (read/v2 has them
--- with TEST_CLI_SCOPE=all).
-Known.WHY_QT_ALTR = 'QuickTime.pm ParseAlternatives reads the altr entity IDs one field early, so the verbose ' ..
-    'line starts with the entity count and drops the last ID; the port reads the IDs after the count'
-for _, image in ipairs({ 'QuickTime.avif', 'lex_QuickTime_IlocV1.avif' }) do
-    for _, label in ipairs({ 'qt-avif-v2', 'v2' }) do
-        Known.GOLDEN['read/' .. label .. '/' .. image] = {
-            form = 'upstream-fix', why = Known.WHY_QT_ALTR,
-            edits = { ['stdout.txt'] = {
-                { ref = { '  | |   Group 4 alternatives: 2 2' },
-                  test = { '  | |   Group 4 alternatives: 2 1' } } } } }
-    end
-end
-
--- Geolocation.pm ReadDatabase never clears @countryList/@regionList/
--- @subregionList/@timezoneList (or %featureTypes) before reading them, so a
--- GeoDir database that ends inside one of those lists leaves it half
--- filled; when ReadDatabase then falls back to the bundled database, the
--- fallback's entries are appended onto the leftover ones and every index
--- into that list is off by the leftover count (doc/differences.md).
--- lex_Geolocation_GeoDirTruncList/Geolocation.dat ends after five country
--- records, so GPS.jpg's country index lands on the sixth bundled entry
--- ("FK"/"Falkland Islands") instead of the right one ("GB"/"United
--- Kingdom").
-Known.WHY_GEODIR_TRUNCLIST = 'Geolocation.pm ReadDatabase never clears the country/region/subregion/' ..
-    'timezone lists before a GeoDir database is read, so a database truncated inside one of them leaves ' ..
-    'leftover entries that shift every index once the bundled database is appended; the port clears them'
-Known.GOLDEN['read/api-geodir-trunc-list/GPS.jpg'] = {
-    form = 'upstream-fix', why = Known.WHY_GEODIR_TRUNCLIST,
+Known.GOLDEN['read/a-u-ee-G1/lex_7Z_AttrBeforeTime.7z'] = {
+    form = 'upstream-fix', why = Known.WHY_7Z_ATTR,
     edits = { ['stdout.txt'] = {
-        { ref = { '[ExifTool]      Geolocation Country Code        : FK' },
-          test = { '[ExifTool]      Geolocation Country Code        : GB' } },
-        { ref = { '[ExifTool]      Geolocation Country             : Falkland Islands' },
-          test = { '[ExifTool]      Geolocation Country             : United Kingdom' } } } } }
+        { ref = { '[ExifTool]      Warning                         : Error extracting value for ModifyDate' },
+          test = {} },
+        { ref = { '[ZIP]           Archived File Name              : a.txt' },
+          test = { '[ZIP]           Modify Date                     : 2020:01:02 02:04:05+00:00',
+                   '[ZIP]           Archived File Name              : a.txt' } } } } }
 
 -- Two MISB.pm group-name bugs, both in lex_MISB_LocalSets.ts with -G1: the
 -- SetGroup1 of the UAS Datalink Segment and Amend sets is read only from the
@@ -222,89 +200,22 @@ for _, label in ipairs({ 'd-listx-all', 'd-listx-lang0' }) do
         edits = { ['stdout.txt'] = hunks } }
 end
 
--- Photoshop.pm ProcessDocumentData declares its own $err inside the resource
--- loop, which hides the one warned after the loop, so a resource running past
--- the end of the document data ends it silently (doc/differences.md);
--- lex_Photoshop_DocumentData.tif ends with such a resource.
-Known.WHY_PSD_DOCDATA = 'Photoshop.pm ProcessDocumentData hides its $err behind a loop-local one, so the ' ..
-    '"Truncated photoshop resource" warning is lost; the port warns as the code intends'
-local PSD_DOCDATA_HUNKS = {
-    ['read/default'] = { ref = { 'Layer Names                     : Ebene' },
-        test = { 'Layer Names                     : Ebene',
-                 'Warning                         : Truncated photoshop resource' } },
-    ['read/a-u-ee-G1'] = { ref = { '[System]        File Name                       : lex_Photoshop_DocumentData.tif' },
-        test = { '[ExifTool]      Warning                         : Truncated photoshop resource',
-                 '[System]        File Name                       : lex_Photoshop_DocumentData.tif' } },
-    ['read/psd-anno-j'] = { ref = { '  "System:FileName": "lex_Photoshop_DocumentData.tif",' },
-        test = { '  "ExifTool:Warning": "Truncated photoshop resource",',
-                 '  "System:FileName": "lex_Photoshop_DocumentData.tif",' } },
-    ['read/psd-anno-v3'] = { ref = { '  | | | |     010a: 07 00 00 00                                     [....]' },
-        test = { '  | | | |     010a: 07 00 00 00                                     [....]',
-                 '  | | Warning = Truncated photoshop resource' } },
-}
-for c, hunk in pairs(PSD_DOCDATA_HUNKS) do
-    Known.GOLDEN[c .. '/lex_Photoshop_DocumentData.tif'] = {
-        form = 'upstream-fix', why = Known.WHY_PSD_DOCDATA,
-        edits = { ['stdout.txt'] = { hunk } } }
-end
-
--- FujiFilm.pm WriteRAF switches only FILE_TYPE, not PATH[0], to JPEG for the
--- embedded JPEG, so WriteXMP sees the non-standard path RAF-APP1-XMP and with
--- the default StrictXMP leaves the XMP alone (doc/differences.md). The port
--- writes it as exiftool does with StrictXMP=0, without the warning: the file
--- it writes in w-xmp-strict is byte for byte the one in w-xmp-strict-0, and
--- every file written here is the one an exiftool with the fix writes.
-Known.WHY_RAF_XMP = 'FujiFilm.pm WriteRAF leaves PATH[0] at RAF for the embedded JPEG, so its XMP counts as ' ..
-    'non-standard and StrictXMP refuses (or warns about) the edit; the port switches the path as WriteX3F does'
-Known.GOLDEN['write/w-xmp-strict/FujiFilm.raf'] = {
-    form = 'upstream-fix', why = Known.WHY_RAF_XMP,
-    edits = {
-        ['stdout.txt'] = {
-            { ref = { '    0 image files updated',
-                      '    1 image files unchanged' },
-              test = { '    1 image files updated',
-                       '[XMP-dc]        Title                           : x' } } },
-        ['stderr.txt'] = {
-            { ref = { 'Warning: Not editing non-standard XMP at RAF-APP1-XMP - in/FujiFilm.raf' },
-              test = {} } },
-        ['stat.txt'] = {
-            { ref = { './in/FujiFilm.raf\t38452 fixed <mode>\tce69ade8c27d1f60' },
-              test = { './in/FujiFilm.raf\t41340 runtime <mode>\t158338bd84c607bf',
-                       './in/FujiFilm.raf_original\t38452 fixed <mode>\tce69ade8c27d1f60' } } } } }
-Known.GOLDEN['write/w-xmp-strict-0/FujiFilm.raf'] = {
-    form = 'upstream-fix', why = Known.WHY_RAF_XMP,
-    edits = { ['stderr.txt'] = {
-        { ref = { 'Warning: Editing non-standard XMP at RAF-APP1-XMP - in/FujiFilm.raf' },
-          test = {} } } } }
-
--- w-Subject (-XMP:Subject, TEST_CLI_SCOPE=all) writes the RAFs that are
--- written at all; the two whose write fails on another error lose only the
--- warning
-local function rafWarnHunk(image, msg)
-    return { ref = { 'Warning: ' .. msg .. ' non-standard XMP at RAF-APP1-XMP - in/' .. image }, test = {} }
-end
-for image, st in pairs({
-    ['FujiFilm.raf'] = { './in/FujiFilm.raf\t38452 fixed <mode>\tce69ade8c27d1f60',
-                         './in/FujiFilm.raf\t41328 runtime <mode>\t9a622d8f9a33e8fd' },
-    ['lex_FujiFilm_MRAW.raf'] = { './in/lex_FujiFilm_MRAW.raf\t77188 fixed <mode>\t406f64e8b09c2584',
-                                  './in/lex_FujiFilm_MRAW.raf\t80064 runtime <mode>\t8269fbdf15a37ab4' },
+-- Photoshop.pm ProcessDocumentData warns an error of ReadResource in the
+-- resource loop and again after it, so exiftool counts the one warning twice
+-- (doc/differences.md); lex_Photoshop_DocumentDataBadType.tif holds a
+-- resource with the signature XXXX. The -v3 output shows the warning once in
+-- both.
+Known.WHY_PSD_RESWARN = 'Photoshop.pm ProcessDocumentData warns a ReadResource error in its loop and again ' ..
+    'after it, so it is counted twice ("[x2]"); the port warns it once'
+for c, line in pairs({
+    ['read/default'] = 'Warning                         : Bad resource type',
+    ['read/a-u-ee-G1'] = '[ExifTool]      Warning                         : Bad resource type',
+    ['read/psd-anno-j'] = '  "ExifTool:Warning": "Bad resource type",',
 }) do
-    Known.GOLDEN['write/w-Subject/' .. image] = {
-        form = 'upstream-fix', why = Known.WHY_RAF_XMP,
-        edits = {
-            ['stdout.txt'] = {
-                { ref = { '    0 image files updated',
-                          '    1 image files unchanged' },
-                  test = { '    1 image files updated' } } },
-            ['stderr.txt'] = { rafWarnHunk(image, 'Not editing') },
-            ['stat.txt'] = {
-                { ref = { st[1] },
-                  test = { st[2], (st[1]:gsub('\t', '_original\t', 1)) } } } } }
-end
-for _, image in ipairs({ 'lex_FujiFilm_BadPtr.raf', 'lex_FujiFilm_PadJunk.raf' }) do
-    Known.GOLDEN['write/w-Subject/' .. image] = {
-        form = 'upstream-fix', why = Known.WHY_RAF_XMP,
-        edits = { ['stderr.txt'] = { rafWarnHunk(image, 'Not editing') } } }
+    Known.GOLDEN[c .. '/lex_Photoshop_DocumentDataBadType.tif'] = {
+        form = 'upstream-fix', why = Known.WHY_PSD_RESWARN,
+        edits = { ['stdout.txt'] = {
+            { ref = { (line:gsub('type', 'type [x2]', 1)) }, test = { line } } } } }
 end
 
 -- Perl's `use warnings` on the undef $7 in the NoteDates ValueConv of

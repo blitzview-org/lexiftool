@@ -196,6 +196,17 @@ local function fixUpstream(s)
     return s
 end
 
+-- Perl's interpreter warnings that name a line of exiftool's own library
+-- source (perl -w, which the exiftool script turns on): lexiftool gives no
+-- interpreter warning there (doc/differences.md, "Interpreter messages that
+-- name a Perl source line"), e.g. for the hash reference warnings.config
+-- makes a Shortcut, which GetValue takes for a flattened tagInfo with an
+-- undefined conversion type ("Use of uninitialized value $type in string
+-- ne at .../ExifTool.pm line N.")
+local function dropLibWarnings(s)
+    return (s:gsub('Use of uninitialized value[^\n]* at vendor/exiftool/lib/Image/ExifTool[^\n]* line %d+%.\n', ''))
+end
+
 local function normalize(s)
     s = s:gsub('[^\n]*File%s?Creat.-Date[^\n]*\n?', '')
     s = s:gsub('[^\n]*File%s?Access%s?Date[^\n]*\n?', '')
@@ -241,7 +252,7 @@ local function compare(name, config, args)
     local lOut, lErr, lStatus = run(LEXIFTOOL, cfg .. args:gsub('OUT%.', base .. '_lua.'))
     local pOut, pErr, pStatus = run(PERL, cfg .. args:gsub('OUT%.', base .. '_perl.'))
     local equal = same(normalize(fixUpstream(pOut)), normalize(lOut), name .. ': stdout')
-    equal = same(normalize(pErr), normalize(lErr), name .. ': stderr') and equal
+    equal = same(normalize(dropLibWarnings(pErr)), normalize(lErr), name .. ': stderr') and equal
     equal = same(pStatus, lStatus, name .. ': exit status') and equal
     if ext then
         local lFile, pFile = readFile(base .. '_lua.' .. ext), readFile(base .. '_perl.' .. ext)

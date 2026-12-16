@@ -120,11 +120,15 @@ local SAMSUNG_IMAGES = {
     'lex_Samsung_Gallery.jpg', 'lex_Samsung_INFO.mov',
 }
 
--- the Canon CameraInfo and Nikon ShotInfo fixtures of the canon-nikon-* variants
+-- the Canon CameraInfo, Canon VignettingCorr, Nikon ShotInfo/NEFInfo, Leica
+-- AFConfiguration and PanasonicRaw CameraIFD fixtures of the canon-nikon-*
+-- variants
 local CANON_NIKON_IMAGES = {
     'lex_Canon_AFTrackingR5m2.jpg', 'lex_Canon_AFTracking128.jpg', 'lex_Canon_AFTrackingR6.jpg',
     'lex_Canon_AFTrackingR10.jpg', 'lex_Canon_FirmInfo5DmkIII.jpg', 'lex_Canon_FirmInfoUnknown.jpg',
-    'lex_Nikon_ShotInfoZ6III.jpg',
+    'lex_Canon_VignettingCorrWrapped.jpg', 'lex_Canon_VignettingCorrR6EF.jpg',
+    'lex_Nikon_ShotInfoZ6III.jpg', 'lex_Nikon_NEFInfo.jpg', 'lex_Leica_AFConfiguration.jpg',
+    'lex_PanasonicRaw_FocusDistance.rw2',
 }
 
 -- the QuickTime fixtures of the qt-new-* variants
@@ -452,18 +456,19 @@ Cases.READ = {
     { label = 'dicom-v',        args = '-v @@',
       images = { 'DICOM.dcm', 'lex_DICOM_Deflated.dcm' } },
     -- 7z headers (LZMA-encoded, plain, encrypted; attributes not the last
-    -- file property, where 7Z.pm dies on its own bug -- a known deviation of
-    -- the form 'upstream-bug', Known.lua) and
+    -- file property: followed by an empty kDummy property, and followed by
+    -- the modification time, which 7Z.pm loses on its own bug -- a known
+    -- deviation of the form 'upstream-fix', Known.lua) and
     -- Rawzor's bzip2-compressed metadata, from which the original raw is
     -- re-assembled and read recursively
     { label = 'archive-v3',     args = '-v3 @@',
       images = { 'lex_7Z_EncodedHeader.7z', 'lex_7Z_PlainHeader.7z',
                  'lex_7Z_Encrypted.7z', 'lex_7Z_ExternalAttr.7z',
-                 'lex_Rawzor_NEF.rwz' } },
+                 'lex_7Z_AttrBeforeTime.7z', 'lex_Rawzor_NEF.rwz' } },
     { label = 'archive-j',      args = '-j @@',
       images = { 'lex_7Z_EncodedHeader.7z', 'lex_7Z_PlainHeader.7z',
                  'lex_7Z_Encrypted.7z', 'lex_7Z_ExternalAttr.7z',
-                 'lex_Rawzor_NEF.rwz' } },
+                 'lex_7Z_AttrBeforeTime.7z', 'lex_Rawzor_NEF.rwz' } },
     -- the dump of the outer file with the offsets of the embedded raw:
     -- blocks beyond its end are read partially, as Perl's Read does
     { label = 'rwz-htmlDump',   args = '-htmlDump @@',
@@ -568,12 +573,14 @@ Cases.READ = {
     { label = 'misb-j',         args = '-ee -U -j @@',
       images = { 'lex_MISB_LocalSets.ts', 'MISB2.ts' } },
     -- Photoshop: Notes annotations in the global tagged blocks of PSD/PSB,
-    -- 8-byte resource sizes, little-endian document data in a TIFF
+    -- 8-byte resource sizes, little-endian document data in a TIFF, document
+    -- data with a bad resource type (warned once, Known.lua)
     { label = 'psd-anno-v3',    args = '-v3 @@',
       images = { 'lex_Photoshop_Annotations.psd', 'lex_Photoshop_Annotations.psb',
-                 'lex_Photoshop_DocumentData.tif' } },
+                 'lex_Photoshop_DocumentData.tif', 'lex_Photoshop_DocumentDataBadType.tif' } },
     { label = 'psd-anno-j',     args = '-j -G1 @@',
-      images = { 'lex_Photoshop_Annotations.psd', 'lex_Photoshop_DocumentData.tif' } },
+      images = { 'lex_Photoshop_Annotations.psd', 'lex_Photoshop_DocumentData.tif',
+                 'lex_Photoshop_DocumentDataBadType.tif' } },
     -- readers that must stop on malformed input: an over-long FLIF varint
     -- (image width, chunk size), PGF images nested in each other's
     -- thumbnails, a TIFF whose first IFD0 entry has an invalid format
@@ -674,8 +681,8 @@ Cases.READ = {
     { label = 'pentax-imagetone', args = '-G1 -ImageTone -ImageTone# @@',
       images = { 'lex_Pentax_ImageToneGRIV.jpg', 'Pentax.jpg' } },
     -- HEIF/AVIF verbose: iloc byte sizes, extent indices (iloc version 1)
-    -- and a zero length size (one full extent only), the 'altr' entity group
-    -- (an evident upstream bug, Known.lua), an invalid 'grpl' entry
+    -- and a zero length size (one full extent only), the 'altr' entity group,
+    -- an invalid 'grpl' entry
     { label = 'qt-avif-v2',     args = '-v2 @@',
       images = { 'QuickTime.avif', 'lex_QuickTime_IlocV1.avif', 'lex_QuickTime_BadGrpl.avif' } },
     -- mif3 'mini' box: the bitstream header (all of it with -U), the ICC,
@@ -710,8 +717,7 @@ Cases.READ = {
                                          '-api Geolocation -G1 -Geolocation* @@',
       images = { 'GPS.jpg' } },
     -- a GeoDir whose Geolocation.dat ends inside the country list: a
-    -- warning, then the bundled database with its indices shifted by the
-    -- leftover records (upstream bug, doc/differences.md)
+    -- warning, then the bundled database, the partly read list cleared
     { label = 'api-geodir-trunc-list', args = '-api GeoDir=%REPO%/src/test/images/lex_Geolocation_GeoDirTruncList ' ..
                                               '-api Geolocation -G1 -Geolocation* @@',
       images = { 'GPS.jpg' } },
@@ -967,8 +973,10 @@ Cases.WRITE = {
                                        '-XMP-exifEX:LearningOptOutInValues=5 -XMP-exifEX:ShadingCorrection=0 @@',
       images = { 'Writer.jpg', 'lex_XMP_ExifEX31.xmp' } },
     -- StrictXMP (default 1): XMP outside the standard location of the file
-    -- type (a MIE trailer of a JPEG, the JPEG inside a RAF) is left alone with
-    -- a warning; with 0 it is edited, with a warning as well
+    -- type (a MIE trailer of a JPEG) is left alone with a warning; with 0 it
+    -- is edited, with a warning as well. The JPEG inside a RAF is written at
+    -- the standard JPEG path (WriteRAF switches the path's file type along
+    -- with FILE_TYPE)
     { label = 'w-xmp-strict',   args = '-XMP-dc:Title=x @@ -execute -G1 -a -XMP-dc:Title @@',
       images = { 'ExifTool.jpg', 'FujiFilm.raf' } },
     { label = 'w-xmp-strict-0', args = '-api StrictXMP=0 -XMP-dc:Title=x @@ -execute -G1 -a -XMP-dc:Title @@',
@@ -1060,6 +1068,20 @@ Cases.WRITE = {
       images = { 'JXL.jxl' } },
     { label = 'w-jxl-wrap-orient', args = '-m -v3 -Artist=LexiTest @@',
       images = { 'lex_Jpeg2000_JXLCodestream.jxl' } },
+    -- JXL with a jbrd box (JPEG reconstruction data) before a jxlp box:
+    -- editing the Exif box is a minor error (byte-for-byte JPEG recovery
+    -- would break), with -m the jbrd box is deleted instead; a new XMP box
+    -- and an edit that changes nothing leave the recovery intact
+    { label = 'w-jxl-jbrd',     args = '-v3 -Artist=LexiTest @@',
+      images = { 'lex_Jpeg2000_JXLOrient.jxl' } },
+    { label = 'w-jxl-jbrd-m',   args = '-m -v3 -Artist=LexiTest @@',
+      images = { 'lex_Jpeg2000_JXLOrient.jxl' } },
+    { label = 'w-jxl-jbrd-keep', args = '-v3 -XMP:Subject=x @@',
+      images = { 'lex_Jpeg2000_JXLOrient.jxl' } },
+    { label = 'w-jxl-jbrd-keep-m', args = '-m -v3 -XMP:Subject=x @@',
+      images = { 'lex_Jpeg2000_JXLOrient.jxl' } },
+    { label = 'w-jxl-jbrd-noop', args = '-Artist= @@',
+      images = { 'lex_Jpeg2000_JXLOrient.jxl' } },
     -- APP12 Ducky: Quality, Comment and Copyright edited, created in a new
     -- segment and deleted; the bare Comment goes to the COM segment (Ducky's
     -- is Avoid/Priority 0); a block running past the segment end
@@ -1460,6 +1482,12 @@ Cases.WRITE = {
     -- 3FR (TIFF-based) is writable again
     { label = 'w-3fr',          args = '-Artist=x @@ -execute -G1 -FileType -Artist @@',
       images = { 'lex_Hasselblad_Write.3fr' } },
+    -- Hasselblad maker notes: an IFD tag, a PrintConvInv, BinaryData tags
+    -- in two subdirectories, and WhiteBalance (ValueConv without inverse)
+    { label = 'w-hasselblad',   args = '-v3 -Hasselblad:DriveMode=Continuous -Hasselblad:FocusMode=AF-C ' ..
+      '"-Hasselblad:AFBox=Count=2 Center=1,2 Size=3,4 Unknown=5,6" -Hasselblad:WhiteBalance=Daylight @@ ' ..
+      '-execute -a -u -G1 -Hasselblad:all @@',
+      images = { 'Hasselblad.jpg' } },
     -- C2PA JUMBF in a TIFF (tag 0xcd41) is kept when another tag is written,
     -- and goes with -JUMBF:all=
     { label = 'w-tiff-c2pa',    args = '-v3 -Artist=x @@ -execute -a -G1 -Artist -JUMBF:all -JSON:all @@',
@@ -1516,6 +1544,29 @@ Cases.DIR = {
     -- checkout itself shows its real, changing FileAccessDate)
     { label = 'd-jxl-brotli-jumbf', args = '-v3 -a -u -G1 BrotliJUMBF.jxl',
       copy = { 'src/test/images/lex_Jpeg2000_BrotliJUMBF/BrotliJUMBF.jxl' } },
+    -- Canon VignettingCorr: SetupVignettingCorr changes the shared tag table
+    -- for each file, and what it sets stays for the next one (a Format, a
+    -- RawConv that drops the value, the Hooks that move the offsets): one
+    -- call over the 4th layout, the wrapped layout, the 4th layout again and
+    -- a packet of no known layout, read and written
+    { label = 'd-canon-vignetting', args = '-v3 -a -u -G1 lex_Canon_VignettingCorrR6EF.jpg ' ..
+      'lex_Canon_VignettingCorrWrapped.jpg lex_Canon_VignettingCorrR6EF.jpg CanonRaw.cr3',
+      copy = { 'src/test/images/lex_Canon_VignettingCorrR6EF.jpg',
+               'src/test/images/lex_Canon_VignettingCorrWrapped.jpg',
+               'vendor/exiftool/t/images/CanonRaw.cr3' } },
+    { label = 'd-canon-vignetting-w', args = '-o %OUT%/ -v3 "-DistortionCorrParams2=16384 1 2 3 4 5 6 7 8 9" ' ..
+      '"-VignettingCorrParams=8191 1 2 3 4 5 6 7 8 9 10 11 12" lex_Canon_VignettingCorrWrapped.jpg ' ..
+      'lex_Canon_VignettingCorrR6EF.jpg -execute -a -u -G1 -Canon:all %OUT%',
+      copy = { 'src/test/images/lex_Canon_VignettingCorrR6EF.jpg',
+               'src/test/images/lex_Canon_VignettingCorrWrapped.jpg' } },
+    -- Leica5 AFConfiguration (a BinaryData subdirectory of an int8u[4]
+    -- entry) and the other new Leica5 tags written, the whole entry written
+    -- as well (refused: "Data too long"), read back
+    { label = 'd-leica-afconfig-w', args = '-o %OUT%/a.jpg -AFMode=Tracking -FocusMode=MF ' ..
+      '-AFDetection=Car -AFModeSelector=Spot "-AFPointPosition=0.5 0.125" lex_Leica_AFConfiguration.jpg ' ..
+      '-execute -o %OUT%/b.jpg "-AFConfiguration=1 0 2 2" lex_Leica_AFConfiguration.jpg ' ..
+      '-execute -a -u -G1 -Leica:all %OUT%',
+      copy = { 'src/test/images/lex_Leica_AFConfiguration.jpg' } },
     -- Rename into a target dir via a date format (the classic archiving call).
     { label = 'd-rename',       args = '"-FileName<CreateDate" -o %OUT% -d "%Y-%m-%d-%H.%Cases.%S-<NAME>-%%f.%%e" %IN%' },
     -- Same, with a weekday name (%a) -- locale-dependent, hence the pinned LC_ALL.

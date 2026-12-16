@@ -364,7 +364,7 @@ function ExifTool.valueCondition(fn) ExifTool.valueConditions[fn] = true; return
 function ExifTool.startBase(fn)      ExifTool.startBases[fn]      = true; return fn end
 function ExifTool.valuePtrStart(fn)  ExifTool.valuePtrStarts[fn]  = true; return fn end
 
-local VERSION = '13.68'
+local VERSION = '13.69'
 local RELEASE = ''
 
 -- Package-level version constants (mirror of $Image::ExifTool::VERSION /
@@ -4250,7 +4250,7 @@ end
 -- Get tag value
 -- Inputs: 0) ExifTool object reference
 --         1) tag key or tag name with optional group names (case insensitive)
---            (or flattened tagInfo for getting field values, not part of public API)
+--            (or flattened tagInfo ref for getting field values, not part of public API)
 --         2) [optional] Value type: PrintConv, ValueConv, Both, Raw, Bin or Rational, the
 --            default is PrintConv or ValueConv, depending on the PrintConv option setting
 --         3) raw field value (not part of public API)
@@ -4260,54 +4260,10 @@ end
 --  context; @val/@prt/@raw of a Composite tag are val_a/prt/raw, and a
 --  `next` of the conversion loop is `goto next`)
 function ExifTool:GetValue(tag, type_, rawFieldValue, wantarray)
-    local convTypes, tagInfo, valueConv, both = { }
+    local convTypes, tagInfo, valueConv, both, value = { }
     local rawValue = self.VALUE
 
-    -- get specific tag key if tag has a group name
-    -- (port: a flattened tagInfo, a reference, matches neither regex below;
-    --  the plain find spares the regex call for a tag without a colon)
-    local gp, tg
-    if type(tag) == 'string' and tag:find(':', 1, true) then gp, tg = perl.matches(tag, [[^(.*):(.+)]]) end
-    if gp then
-        local i, key
-        local keys_ = { }
-        if rawValue[tg] == nil then
-            local match = grepTagCase(rawValue, tg)
-            if match then tg = match end
-        end
-        -- build list of tag keys in the order of priority (no index
-        -- is top priority, otherwise higher index is higher priority)
-        key, i = tg, self.DUPL_TAG[tg] or 0
-        while true do
-            if rawValue[key] ~= nil then keys_[#keys_ + 1] = key end
-            if i <= 0 then break end
-            key = tg .. ' (' .. i .. ')'
-            i = i - 1
-        end
-        if #keys_ > 0 then
-            -- (scalar context: the first match)
-            key = self:GroupMatches(gp, keys_)
-            if key then tag = key end
-        end
-    elseif type(tag) == 'string' and rawValue[tag] == nil and not tag:find(' ', 1, true) then
-        -- fix case of tag name
-        if rawValue[tag] == nil then
-            local match = grepTagCase(rawValue, tag)
-            if match then tag = match end
-        end
-    end
-    -- figure out what conversions to do
-    if --[[truthy]](type_ ~= nil and type_ ~= '' and type_ ~= '0') then
-        if type_ == 'Rational' then return (self.TAG_EXTRA[tag] or { }).Rational end
-        if type_ == 'Bin' then return (self.TAG_EXTRA[tag] or { }).BinVal end
-    else
-        type_ = perlTruthy(self.OPTIONS.PrintConv) and 'PrintConv' or 'ValueConv'
-    end
-
-    -- start with the raw value
-    local value = rawValue[tag]
-    if value == nil then
-        if type(tag) ~= 'table' then return end
+    if type(tag) == 'table' then
         -- get the value of a structure field
         tagInfo = tag
         tag = tagInfo.Name
@@ -4318,6 +4274,49 @@ function ExifTool:GetValue(tag, type_, rawFieldValue, wantarray)
             if type_ ~= 'ValueConv' then convTypes[#convTypes + 1] = 'PrintConv' end
         end
     else
+        -- get specific tag key if tag has a group name
+        -- (port: the plain find spares the regex call for a tag without a colon)
+        local gp, tg
+        if type(tag) == 'string' and tag:find(':', 1, true) then gp, tg = perl.matches(tag, [[^(.*):(.+)]]) end
+        if gp then
+            local i, key
+            local keys_ = { }
+            if rawValue[tg] == nil then
+                local match = grepTagCase(rawValue, tg)
+                if match then tg = match end
+            end
+            -- build list of tag keys in the order of priority (no index
+            -- is top priority, otherwise higher index is higher priority)
+            key, i = tg, self.DUPL_TAG[tg] or 0
+            while true do
+                if rawValue[key] ~= nil then keys_[#keys_ + 1] = key end
+                if i <= 0 then break end
+                key = tg .. ' (' .. i .. ')'
+                i = i - 1
+            end
+            if #keys_ > 0 then
+                -- (scalar context: the first match)
+                key = self:GroupMatches(gp, keys_)
+                if key then tag = key end
+            end
+        elseif type(tag) == 'string' and rawValue[tag] == nil and not tag:find(' ', 1, true) then
+            -- fix case of tag name
+            if rawValue[tag] == nil then
+                -- (port: the first key in perl.keys order that equals the tag
+                --  name but for case, as `last` stops upstream's loop there)
+                local match = grepTagCase(rawValue, tag)
+                if match then tag = match end
+            end
+        end
+        -- figure out what conversions to do
+        if --[[truthy]](type_ ~= nil and type_ ~= '' and type_ ~= '0') then
+            if type_ == 'Rational' then return (self.TAG_EXTRA[tag] or { }).Rational end
+            if type_ == 'Bin' then return (self.TAG_EXTRA[tag] or { }).BinVal end
+        else
+            type_ = perlTruthy(self.OPTIONS.PrintConv) and 'PrintConv' or 'ValueConv'
+        end
+        value = rawValue[tag]
+        if value == nil then return end
         tagInfo = self.TAG_INFO[tag] or { }   -- (autovivified by the $$tagInfo{...} below)
         if tagInfo.Struct and type(value) == 'table' and perl.ref(value) ~= '' then
             -- must load XMPStruct.pl just in case (should already be loaded if
@@ -12488,7 +12487,7 @@ function ExifTool.ProcessBinaryData(self, dirInfo, tagTablePtr)
             tagInfo = self:GetTagInfo(tagTablePtr, index)
             if not tagInfo then
                 if tagInfo == nil then goto next end
-                -- $entry = offset of value relative to directory start (or end if negative)
+                -- $entry = offset of value relative to directory start (or ignore if negative)
                 local entry = perl.int(index) * increment + varSize
                 if entry < 0 then
                     entry = entry + size
@@ -12516,7 +12515,7 @@ function ExifTool.ProcessBinaryData(self, dirInfo, tagTablePtr)
         end
         -- get relative offset of this entry
         local entry = perl.int(index) * increment + varSize
-        -- allow negative indices to represent bytes from end
+        -- allow negative indices to represent bytes relative to end
         if entry < 0 then
             entry = entry + size
             if entry < 0 then goto next end
@@ -12663,6 +12662,8 @@ function ExifTool.ProcessBinaryData(self, dirInfo, tagTablePtr)
             else
                 len = more
             end
+            local extra = perlTruthy(mask) and sprintf(', mask 0x%.2x',mask) or ''
+            if index ~= entry then extra = extra .. sprintf(', offset 0x%.4x',entry) end
             self:VerboseInfo(index, tagInfo, {
                 Table  = tagTablePtr,
                 Value  = val,
@@ -12672,7 +12673,7 @@ function ExifTool.ProcessBinaryData(self, dirInfo, tagTablePtr)
                 Addr   = entry+dirStart+base+dataPos,
                 Format = format,
                 Count  = count,
-                Extra  = perlTruthy(mask) and sprintf(', mask 0x%.2x',mask) or nil,
+                Extra  = extra,
             })
         end
         if offAdj then self:VPrint(2, offAdj) end

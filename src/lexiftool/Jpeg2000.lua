@@ -73,7 +73,7 @@ end
 local Jpeg2000 = {}
 
 -- ExifTool Jpeg2000 version (mirror of $Image::ExifTool::Jpeg2000::VERSION)
-Jpeg2000.VERSION = '1.44'
+Jpeg2000.VERSION = '1.45'
 
 -- (upstream's predeclarations of ProcessJpeg2000Box, ProcessJUMD and
 --  ProcessJXLCodestream; the subs below assign to these locals, and so does
@@ -1179,19 +1179,31 @@ function ProcessJpeg2000Box(et, dirInfo, tagTablePtr)
         boxLen = unpack('x' .. pos .. ' N',dataPt)   -- (length includes header and data)
         boxID = substr(dataPt, pos+4, 4)
         -- (ftbl box contains flst boxes with absolute file offsets, not currently handled)
-        if outfile and boxID == 'ftbl' then
-            et:Error("Can't yet handle fragmented JPX files")
-            return -1
-        end
-        -- remove old colr boxes if necessary
-        if perlTruthy(doColour) and boxID == 'colr' then
-            if doColour == 1 then -- did we successfully write the new colr box?
-                et:VPrint(1,"    - Jpeg2000:ColorSpec\n")
-                et.CHANGED = (et.CHANGED or 0) + 1
-                goto nextBox
+        if outfile then
+            if boxID == 'ftbl' then
+                et:Error("Can't yet handle fragmented JPX files")
+                return -1
+            elseif boxID == 'jbrd' then
+                if perlTruthy(et.OPTIONS.IgnoreMinorErrors) then
+                    et:Warn("Deleting 'jbrd' box")
+                    if raf then if not raf:Seek(boxLen-8,1) then et:Error('Seek error') end end
+                    goto nextBox
+                else
+                    et.Has_jbrd = 1
+                end
+            elseif boxID == 'jxlp' and et.Has_jbrd and et.DidEdit then
+                et:Error("Editing would break byte-for-byte JPEG recovery", 1)
+            elseif boxID == 'colr' and perlTruthy(doColour) then
+                -- remove old colr boxes if necessary
+                if doColour == 1 then -- did we successfully write the new colr box?
+                    et:VPrint(1,"    - Jpeg2000:ColorSpec\n")
+                    if raf then et:Error("Unexpected top-level 'colr' box") end
+                    et.CHANGED = (et.CHANGED or 0) + 1
+                    goto nextBox
+                end
+                et:Warn('Out-of-order colr box encountered')
+                doColour = nil
             end
-            et:Warn('Out-of-order colr box encountered')
-            doColour = nil
         end
         lastBox = boxID
         pos = pos + hdrLen                -- move to end of box header
@@ -1374,7 +1386,10 @@ function ProcessJpeg2000Box(et, dirInfo, tagTablePtr)
                         local compress = et:Options('Compress')
                         subdirInfo.Parent = fakeID
                         if perlTruthy(compress) and perlTruthy(et.IsJXL) then subdirInfo.Compact = 1 end
+                        local oldChanged = et.CHANGED
                         newdir = Writer().WriteDirectory(et, subdirInfo, subTable, subdir.WriteProc)
+                        if et.CHANGED == oldChanged then newdir = nil end
+                        if newdir ~= nil then et.DidEdit = 1 end
                         if newdir ~= nil and length(newdir) == 0 then goto nextBox end -- next if deleting the box
                         -- compress JXL EXIF or XMP metadata if requested
                         if newdir ~= nil and perlTruthy(et.IsJXL) and compress ~= nil and
@@ -1478,28 +1493,40 @@ end
 Jpeg2000.ProcessJpeg2000Box = ProcessJpeg2000Box
 
 --------------------------------------------------------------------------------
--- Return bits from a bitstream object
--- Inputs: 0) array ref, 1) number of bits
--- Returns: specified number of bits as an integer, and shifts input bitstream
--- (the array is a 1-based Lua list; $$a[$i] is a[i+1])
-local function GetBits(a, n)
-    local v = 0
-    local bit = 1
-    while n > 0 do
-        n = n - 1
-        for i = 0, #a - 1 do
-            -- consume bits LSB first
-            local set = a[i+1] & 1
-            a[i+1] = a[i+1] >> 1
-            if i ~= 0 then
-                if set ~= 0 then a[i] = a[i] | 0x80 end
-            else
-                if set ~= 0 then v = v | bit end
-                bit = bit << 1
-            end
-        end
+-- Get bits from current position in data block (least-significant bit first)
+-- Inputs: 0) Bits object (Pos,DataPt), 1) number of bits to read, 2) tag name
+-- Returns: value on success and stores as tag in $$bits{Vars} if name is given,
+--          or 0 on failure and sets Error in bits object
+local function GetBits(bits, num, id)
+    if not perlTruthy(num) then return 0 end
+    local end_ = int((bits.Pos + num - 1) / 8) -- end byte
+    if end_ >= length(bits.DataPt) then
+        bits.Pos = bits.Pos + num
+        bits.Error = 1
+        return 0
     end
-    return v
+    local i = int(bits.Pos / 8)   -- index to current byte in data block
+    local b = bits.Pos - i * 8   -- position of current bit (0=lsb, 7=msb)
+    bits.Pos = bits.Pos + num
+    local byte = Get8u(bits.DataPt, i)
+    local val, j = 0, 0
+    while true do
+        local n = num
+        if n + b > 8 then n = 8 - b end -- limit to num bits available in this byte
+        num = num - n
+        local mask = (0xff << b) & (0xff >> (8 - b - n))
+        val = val | ((byte & mask) << (j - b))
+        if num == 0 then break end
+        j = j + n
+        i = i + 1
+        byte = Get8u(bits.DataPt, i)  -- get next byte
+        b = 0
+    end
+    if perlTruthy(id) then
+        bits.Vars = bits.Vars or {}
+        bits.Vars[id] = val
+    end
+    return val
 end
 
 --------------------------------------------------------------------------------
@@ -1541,12 +1568,15 @@ function ProcessBrotli(et, dirInfo, tagTablePtr)
         if not ok then BrotliWarn(et, type_, 1) return 1 end
         if perl.num(verbose) > 2 then et:VerboseDump(dat, { Prefix = et.INDENT .. '  ' }) end
         local dirInfo2 = { DataPt = dat }
+        local oldChanged = et.CHANGED
         if type_ == 'xml ' then
             dirInfo2.DirName = 'XMP' -- (necessary for block read/write)
             local XMP = require('lexiftool.XMP')
             if perlTruthy(isWriting) then
                 if perlTruthy(compress) then dirInfo2.Compact = 1 end  -- (no need to add padding if writing compressed)
                 dat = Writer().WriteDirectory(et, dirInfo2, tagTablePtr)
+                if et.CHANGED == oldChanged then dat = nil end
+                if dat ~= nil then et.DidEdit = 1 end
             else
                 XMP.ProcessXMP(et, dirInfo2, tagTablePtr)
             end
@@ -1557,8 +1587,12 @@ function ProcessBrotli(et, dirInfo, tagTablePtr)
                 et:Warn("Corrupted Brotli '" .. type_ .. "' data")
             elseif perlTruthy(isWriting) then
                 dat = Writer().WriteDirectory(et, dirInfo2, tagTablePtr, ExifTool.WriteTIFF)
-                -- add back header word
-                if dat ~= nil and length(dat) > 0 then dat = '\0\0\0\0' .. dat end
+                if et.CHANGED == oldChanged then dat = nil end
+                if dat ~= nil then
+                    et.DidEdit = 1
+                    -- add back header word
+                    if length(dat) > 0 then dat = '\0\0\0\0' .. dat end
+                end
             else
                 et:ProcessTIFF(dirInfo2, tagTablePtr)
             end
@@ -1597,6 +1631,7 @@ function ProcessJXLCodestream(et, dirInfo, tagTbl)
     -- ignore if already extracted (ie. subsequent jxlp boxes)
     if et.ProcessedJXLCodestream then return 1 end
     et.ProcessedJXLCodestream = 1
+    et:VerboseDir('JXLCodestream')
     -- work with first 64 bytes of codestream data
     -- (and add padding if necessary to avoid unpacking past end of data)
     local dat
@@ -1607,21 +1642,24 @@ function ProcessJXLCodestream(et, dirInfo, tagTbl)
     else
         dat = dataPt
     end
-    dat = subst(dat, [[^\0\0\0\0]], '')  -- remove jxlp header word
-    local a = { unpack('x2C12', dat) }
+    dat = subst(dat, [[(?s)^\0\0\0\0]], '')  -- remove jxlp header word
+    local bits = {
+        DataPt = dat,
+        Pos    = 16, -- (start at bit 16)
+    }
     local x, y
-    local small = GetBits(a, 1)
+    local small = GetBits(bits, 1)
     if small ~= 0 then
-        y = (GetBits(a, 5) + 1) * 8
+        y = (GetBits(bits, 5) + 1) * 8
     else
-        y = GetBits(a, ({ [0] = 9, 13, 18, 30 })[GetBits(a, 2)]) + 1
+        y = GetBits(bits, ({ [0] = 9, 13, 18, 30 })[GetBits(bits, 2)]) + 1
     end
-    local ratio = GetBits(a, 3)
+    local ratio = GetBits(bits, 3)
     if ratio == 0 then
         if small ~= 0 then
-            x = (GetBits(a, 5) + 1) * 8
+            x = (GetBits(bits, 5) + 1) * 8
         else
-            x = GetBits(a, ({ [0] = 9, 13, 18, 30 })[GetBits(a, 2)]) + 1
+            x = GetBits(bits, ({ [0] = 9, 13, 18, 30 })[GetBits(bits, 2)]) + 1
         end
     else
         -- (inner pairs 1-based: $$r[0] is r[1])
@@ -1632,7 +1670,7 @@ function ProcessJXLCodestream(et, dirInfo, tagTbl)
     et:HandleTag(tagTbl, 'ImageWidth', x)
     et:HandleTag(tagTbl, 'ImageHeight', y)
     local orientation = 1
-    if GetBits(a, 1) == 0 and GetBits(a, 1) ~= 0 then orientation = GetBits(a, 3) + 1 end
+    if GetBits(bits, 1) == 0 and GetBits(bits, 1) ~= 0 then orientation = GetBits(bits, 3) + 1 end
     et:HandleTag(tagTbl, 'Orientation', orientation)
     return 1
 end

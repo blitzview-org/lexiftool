@@ -86,9 +86,6 @@
 --               Upstream oddities carried verbatim: the TimeZone PrintConvInv
 --               of the MetaData table has a stray quote after its regex, so it
 --               never compiles upstream; the port raises the same error.
---               Upstream bug not reproduced: ParseAlternatives (verbose only)
---               reads the 'altr' entity IDs after the entity count, where
---               upstream starts one field early (doc/differences.md).
 --------------------------------------------------------------------------------
 
 local ExifTool = require('lexiftool')
@@ -251,9 +248,7 @@ local ftypLookup = {
     ['3gp3'] = '3GPP Media (.3GP) Release 3 (probably non-existent)', -- video/3gpp
     ['3gp4'] = '3GPP Media (.3GP) Release 4', -- video/3gpp
     ['3gp5'] = '3GPP Media (.3GP) Release 5', -- video/3gpp
-    ['3gp6'] = '3GPP Media (.3GP) Release 6 Basic Profile', -- video/3gpp
-    ['3gp6'] = '3GPP Media (.3GP) Release 6 Progressive Download', -- video/3gpp
-    ['3gp6'] = '3GPP Media (.3GP) Release 6 Streaming Servers', -- video/3gpp
+    ['3gp6'] = '3GPP Media (.3GP) Release 6', -- video/3gpp
     ['3gs7'] = '3GPP Media (.3GP) Release 7 Streaming Servers', -- video/3gpp
     ['aax '] = 'Audible Enhanced Audiobook (.AAX)', -- #PH
     avc1 = 'MP4 Base w/ AVC ext [ISO 14496-12:2005]', -- video/mp4
@@ -9746,9 +9741,6 @@ QuickTime.ParseItemPropAssoc = ParseItemPropAssoc
 function ParseAlternatives(val, et)
     if not (truthy(et.OPTIONS.Verbose) and length(val) > 12) then return nil end
     local num_ = Get32u(val, 8)
-    -- (upstream reads the entity IDs from 8, the entity count's own offset, and
-    --  checks the length against it; the IDs follow the count at 12 --
-    --  doc/differences.md)
     if 12 + 4 * num_ > length(val) then return nil end
     local id = Get32u(val, 4)
     local alt = { }

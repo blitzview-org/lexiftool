@@ -2568,6 +2568,7 @@ Exif.Main = {
             [4] = 'Multi-spot',
             [5] = 'Multi-segment',
             [6] = 'Partial',
+            -- 254 - Hasselblad 'Center Spot'
             [255] = 'Other',
         },
     },
@@ -3396,7 +3397,6 @@ Exif.Main = {
             [0x39] = '144-bit 8 Channels Alpha',
             [0x08] = '8-bit Gray',
             [0x0b] = '16-bit Gray',
-            -- luacheck: push ignore 314
             [0x13] = '16-bit Gray Fixed Point',
             [0x3e] = '16-bit Gray Half',
             [0x3f] = '32-bit Gray Fixed Point',
@@ -3404,10 +3404,7 @@ Exif.Main = {
             [0x05] = 'Black & White',
             [0x09] = '16-bit BGR555',
             [0x0a] = '16-bit BGR565',
-            -- (upstream Exif.pm has 0x13 twice, at :3197 and :3204 -- Perl and
-            --  a Lua table constructor both keep the last assignment)
-            [0x13] = '32-bit BGR101010',
-            -- luacheck: pop
+            -- [0x13] = '32-bit BGR101010', (duplicate UUID in spec)
             [0x3d] = '32-bit RGBE',
         },
     },

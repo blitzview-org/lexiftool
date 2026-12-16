@@ -178,7 +178,7 @@ local abs, sqrt = perl.abs, perl.sqrt
 local XMP = {}
 
 -- ExifTool XMP version (mirror of $Image::ExifTool::XMP::VERSION)
-XMP.VERSION = '3.83'
+XMP.VERSION = '3.84'
 
 -- (upstream's predeclarations `sub ProcessXMP($$;$);` ... `sub
 --  WriteGSpherical($$$);`: the subs of WriteXMP.pl among them are AUTOLOADed
@@ -1227,20 +1227,35 @@ XMP.dcterms = xmpTableDefaults {
     NAMESPACE   = 'dcterms',
     TABLE_DESC = 'XMP Dublin Core Terms',
     NOTES = 'Dublin Core Terms namespace tags.',
+    --
+    -- Generally, the dcterms namespace is used for properties which are subproperties
+    -- of other properties (see https://www.dublincore.org/specifications/dublin-core/dcmi-terms).
+    -- So far, I have only seen 'provenance' as a stand-alone property in XMP ('created'
+    -- and 'modified' were in XML metadata), but the documentation lists a number of other
+    -- properties that don't seem to be subproperties: accrualMethod, accrualPeriodicity,
+    -- accrualPolicy, audience, instructionalMethod and rightsHolder, and I'll add these
+    -- below if I see them in the wild.
+    --
     provenance = { }, -- written by Photoshop for AI images
     created     = {
         Name = 'CreateDate',
         Groups = { [2] = 'Time' },
         Avoid = 1,
-        Format = 'date',
-        PrintConv = function(self, val) return self:ConvertDateTime(val) end,
+        Writable = dateTimeInfo.Writable,
+        Shift = dateTimeInfo.Shift,
+        Validate = dateTimeInfo.Validate,
+        PrintConv = dateTimeInfo.PrintConv,
+        PrintConvInv = dateTimeInfo.PrintConvInv,
     },
     modified    = {
         Name = 'ModifyDate',
         Groups = { [2] = 'Time' },
         Avoid = 1,
-        Format = 'date',
-        PrintConv = function(self, val) return self:ConvertDateTime(val) end,
+        Writable = dateTimeInfo.Writable,
+        Shift = dateTimeInfo.Shift,
+        Validate = dateTimeInfo.Validate,
+        PrintConv = dateTimeInfo.PrintConv,
+        PrintConvInv = dateTimeInfo.PrintConvInv,
     },
 }
 
@@ -2075,6 +2090,17 @@ XMP.crs = xmpTableDefaults {
     ColorVariance = { Writable = 'real', List = 'Seq' },
     CropConstrainToUnitSquare = { Writable = 'integer' },
     HDRMaxValue = { Writable = 'real' },
+    AILook = {
+        Struct = {
+            STRUCT_NAME = 'AILook',
+            NAMESPACE   = 'crs',
+            Active      = { Writable = 'boolean' },
+            AILookData  = { },
+            InputDigest = { },
+            InputDigestVersion = { Writable = 'integer' },
+        },
+    },
+    AILookAILookData = { Flat = 1, Name = 'AILookData' },
 }
 
 -- Tiff namespace properties (tiff)

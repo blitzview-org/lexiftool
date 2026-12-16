@@ -18,9 +18,8 @@
 --               Reconyx.lua do for the same construct.
 --               Wired where upstream wires it: Nikon.Main's 0x004e and
 --               Nikon.NCTG's 0x200004e `NikonSettings` entries.
---               Upstream's two duplicate keys are carried verbatim (`52` in
---               `%funcButtonZ7m2`, `0x0fb` in `Main`); as in Perl, the last
---               one wins.
+--               Upstream's duplicate key `0x0fb` in `Main` is carried
+--               verbatim; as in Perl, the last one wins.
 --               Where an upstream line plus its comment would exceed this
 --               repo's 160-column luacheck limit, the comment text is carried
 --               verbatim but wrapped onto its own line(s) above the entry.
@@ -143,9 +142,8 @@ local funcButtonZ7m2 = {
     [48] = 'Rating 3',
     [49] = 'Rating 2',
     [50] = 'Rating 1',    -- no settings map to x'51 (possibly intended for 'Candidate for Delection'
-    -- (upstream repeats key 52; as in Perl the later entry wins, so the first is carried commented out)
-    -- [52] = 'Non-CPU Lens',
-    [52] = 'None',
+    [52] = 'Non-CPU Lens',
+    [53] = 'None', -- (NC)
 }
 
 local flickUpDownD6 = {

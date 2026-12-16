@@ -582,6 +582,13 @@ PanasonicRaw.CameraIFD = {
         Notes = 'in the range 0-255 for most cameras',
         Writable = 'int32u',
     },
+    [0x1106] = { -- #github555
+        Name = 'FocusDistance',
+        Writable = 'int32u',
+        Notes = 'valid only for some models',
+        RawConv = function(_self, val) if truthy(val) then return val end return nil end,
+        PrintConv = function(_self, val) if val == 0x7fffffff then return 'inf' end return str(val < 100 and val or val / 1000) .. ' m' end,
+    },
     [0x1200] = { -- #forum9278
         Name = 'LensAttached',
         Notes = 'many CameraIFD tags are invalid if there is no lens attached',

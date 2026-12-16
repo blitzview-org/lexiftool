@@ -319,10 +319,6 @@ GoPro.GPMF = {
     },
     MMOD = 'MediaMode', -- #3
   -- MTYP (GPMF) - seen: 0,1,5,11 [1 for time-lapse video, 5 for 360 video, 11 for JPEG] (fmt B) - MediaType (ref 3)
-  -- (upstream defines MUID twice: 'MediaUID' here and 'MediaUniqueID' in the
-  --  forum12825 block below -- in Perl the later one wins, so only that one is
-  --  a Lua key; this is the dead first definition)
---  MUID = { Name = 'MediaUID', ValueConv = 'join("-", unpack("H8H4H4H4H12", $val))' },
     MXCF = 'MappingXMode', -- #3
     MYCF = 'MappingYMode', -- #3
     ORDP = { Name = 'OrientationDataPresent', PrintConv = noYes }, -- #3

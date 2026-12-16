@@ -155,6 +155,7 @@ build = {
     ["lexiftool.H264"]                   = "src/lexiftool/H264.lua",
     ["lexiftool.HP"]                     = "src/lexiftool/HP.lua",
     ["lexiftool.HTML"]                   = "src/lexiftool/HTML.lua",
+    ["lexiftool.Hasselblad"]             = "src/lexiftool/Hasselblad.lua",
     ["lexiftool.HtmlDump"]               = "src/lexiftool/HtmlDump.lua",
     ["lexiftool.ICC_Profile"]            = "src/lexiftool/ICC_Profile.lua",
     ["lexiftool.ICO"]                    = "src/lexiftool/ICO.lua",

@@ -32,8 +32,8 @@
 --               decodes with the CharsetPhotoshop option as upstream.
 --               ReadResource returns the new file position as a fourth value
 --               where Perl updates the caller's $pos through a reference.
---               ProcessDocumentData warns the errors that upstream's inner
---               `my $err` hides (doc/differences.md).
+--               ProcessDocumentData warns an error of ReadResource once,
+--               where upstream warns it twice (doc/differences.md).
 --------------------------------------------------------------------------------
 
 local ExifTool = require('lexiftool')
@@ -928,7 +928,7 @@ Photoshop.ProcessAnnotations = ProcessAnnotations
 -- Read a Photoshop resource header
 -- Inputs: 0) RAF ref, 1) PSB file flag, 2) end pos, 3) start pos ref
 -- Returns: 0) error string, 1) tag name, 2) data size
---          and updates $$posPt with new file position if no error
+--          and updates $$posPt to start of data if no error
 -- (Lua: the position is passed by value and returned as a fourth value --
 --  the new one on success, else the one given -- where Perl updates the
 --  caller's $pos through its reference)
@@ -1228,13 +1228,13 @@ function Photoshop.ProcessDocumentData(et, dirInfo, tagTablePtr)
     local dinfo = { DataPt = buff }
     et.IsPSB = psb  -- set PSB flag (needed when handling Layers directory)
     while pos + 12 <= dirLen do
-        -- (upstream declares `my ($err, $tag, $size)` here, which hides the
-        --  outer $err: the errors assigned to it below never reach the Warn
-        --  after the loop -- an upstream bug the port does not reproduce, see
-        --  doc/differences.md.  The error of ReadResource itself is warned here)
-        local resErr, tag
-        resErr, tag, size, pos = Photoshop.ReadResource(raf, psb, dirLen, pos)
-        if resErr then et:Warn(resErr) break end
+        local tag
+        err, tag, size, pos = Photoshop.ReadResource(raf, psb, dirLen, pos)
+        -- (upstream warns $err here and again after the loop, so an error of
+        --  ReadResource is reported twice ("[x2]") -- an upstream bug the port
+        --  does not reproduce: the Warn after the loop reports it once, see
+        --  doc/differences.md)
+        if err then break end
         if pos + size > dirLen then err = 'Truncated photoshop resource' break end
         local pad = (4 - (size & 3)) & 3   -- number of padding bytes
         local tagInfo = tagTablePtr[tag]

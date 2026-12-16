@@ -745,10 +745,7 @@ Matroska.Main = {
     },
         -- SimpleTag elements
         [0x5a3] = { Name = 'TagName',           Format = 'utf8' },
-        -- (upstream lists key 0x47a twice -- TagLanguage then
-        --  TagLanguageBCP47, the latter winning in both languages; the port
-        --  keeps only the effective entry)
-        [0x47a] = { Name = 'TagLanguageBCP47',  Format = 'string' },
+        [0x47a] = { Name = 'TagLanguage',       Format = 'string' },
         [0x484] = { Name = 'TagDefault',        Format = 'unsigned', PrintConv = noYes },
         [0x487] = { Name = 'TagString',         Format = 'utf8' },
         [0x485] = { Name = 'TagBinary',         Binary = 1 },

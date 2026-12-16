@@ -1929,9 +1929,6 @@ function FujiFilm.WriteRAF(et, dirInfo)
         RAF     = RandomAccess:new(jpeg),
         OutFile = { value = outJpeg },
     }
-    -- PATH[0] switched too, as SigmaRaw.pm's WriteX3F does: upstream sets only
-    -- FILE_TYPE here, so WriteXMP sees RAF-APP1-XMP and, with the default
-    -- StrictXMP, refuses to edit the JPEG's XMP as non-standard (doc/differences.md)
     et.FILE_TYPE = 'JPEG'; et.PATH[1] = 'JPEG'
     local success = et:WriteJPEG(jpegInfo)
     et.FILE_TYPE = 'RAF'; et.PATH[1] = 'RAF'

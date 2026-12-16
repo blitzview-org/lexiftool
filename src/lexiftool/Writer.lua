@@ -5434,7 +5434,7 @@ function Writer.VerboseInfo(self, tagID, tagInfo, parmsIn)
     print(out, line .. "\n")
 
     -- Level 2: print detailed information about the tag
-    if perl.num(verbose) > 1 and (parms.Extra or parms.Format or
+    if perl.num(verbose) > 1 and (perlTruthy(parms.Extra) or parms.Format or
         parms.DataPt or size ~= nil or isMatch(perlStr(tagID), '/'))
     then
         line = indent .. '- Tag '
