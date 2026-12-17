@@ -102,7 +102,8 @@ executables and the C API zips (`tools/download_pages.lua`: the latest
 release and the development build). A release refreshes only the download
 pages; the chart there stays that of the development snapshot. Started by
 hand (workflow dispatch), it builds the executable itself (the build is
-reproducible: the same commit gives the same bytes as the published one)
+reproducible: the same commit and the same releases of the Lua C modules
+give the same bytes as the published one)
 and shows the result in the job summary and as a run artifact; with the
 `publish` option it also refreshes the Pages site, the chart the README
 shows, without touching any release (the download pages are rebuilt from

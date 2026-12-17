@@ -19,9 +19,13 @@ RUN apt-get update && \
         zip && \
     rm -rf /var/lib/apt/lists/*
 
-# Third-party sources, pinned by URL + SHA256 (one list for all images)
+# Third-party sources (one list for all images): the C libraries pinned by
+# URL + SHA256, the Lua C modules at their latest release, as the Makefile
+# resolved them (LUAMODS, standalone/luamods.sh; a new release changes the
+# argument and so rebuilds the image from here on)
 WORKDIR /usr/src
-COPY fetch.sh /usr/src/fetch.sh
+ARG LUAMODS
+COPY fetch.sh luamods.sh /usr/src/
 RUN sh /usr/src/fetch.sh
 
 # Build all dependencies statically into /opt/lx

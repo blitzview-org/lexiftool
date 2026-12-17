@@ -29,7 +29,8 @@ code signature).
 | File                  | Role                                                              |
 |-----------------------|-------------------------------------------------------------------|
 | `Dockerfile.<platform>` | builder image: toolchain, then `fetch.sh` and `deps.sh <platform>` |
-| `fetch.sh`            | downloads all third-party sources, pinned by URL + SHA256 (the only place with versions) |
+| `fetch.sh`            | downloads all third-party sources: the C libraries pinned by URL + SHA256 (the only place with their versions), the Lua C modules at the releases `LUAMODS` names |
+| `luamods.sh`          | resolves the latest release of each Lua C module (`lfs`, `carray`, `lpcre`, `compress`, `digest`, `cipher`) into `LUAMODS` |
 | `deps.sh`             | builds the static libraries and the native `lua55` and `zstd` into `/opt/lx`, collects the license texts |
 | `build.sh`            | runs in the container on every build: embed, compile, link, zip   |
 | `genembed.lua`        | writes `blob.bin` (the entries, each compressed on its own with `SA_COMPRESS=zstd`), the index `embedded_index.c` and `embedded_codec.h` |
@@ -52,7 +53,12 @@ without decoding; `SA_COMPRESS=zstd` compresses each entry on its own, see
 "Build options"). Tracebacks name
 the modules `<embedded>/lexiftool/X.lua`. How modules are found is
 described in the banners of `main.c`, `launcher.lua` and `genembed.lua`;
-versions are in `fetch.sh`.
+the C libraries' versions are in `fetch.sh`. The Lua C modules are always
+built from their latest release: the Makefile resolves the tags with
+`luamods.sh` and passes them to every image build as the build argument
+`LUAMODS` (override with `SA_LUAMODS`), so a new release of one of them
+rebuilds the images, and an unchanged set keeps the cached ones. The tags
+an image was built from are in its `/opt/lx/versions.txt`.
 
 The executable reads nothing from the file system to run and ignores the
 Lua environment: `LUA_PATH`, `LUA_CPATH` and their `_5_5` forms are not
@@ -74,9 +80,12 @@ Variables of `Makefile.standalone`:
 | `SA_COMPRESS` | codec of the embedded entries: `0` (uncompressed, default) or `zstd`. Uncompressed, a module is loaded straight from the mapped executable, without decoding and without a decode buffer (decoding cost 1-3 ms per run; the buffers, freed after each module, still doubled the peak memory of a run over many file types). The executable grows from about 7 to 17 MB, the zip by a few hundred KB |
 | `SA_SOURCE_DATE_EPOCH` | time stamp for the PE header and the zip entries (default: last commit time) |
 | `SA_IDENTITY` | the build's version identity (default: `git describe`) |
+| `SA_LUAMODS` | the Lua C modules the images are built from, as `NAME=OWNER/REPO@TAG` words (default: their latest releases, `standalone/luamods.sh`) |
 
 The build is reproducible: the same commit and the same builder image give a
-byte-identical executable and zip.
+byte-identical executable and zip. A builder image built anew gets the same
+sources as long as no Lua C module has published a newer release (with
+`SA_LUAMODS` set to the old tags it gets them in any case).
 
 ## C API libraries
 

@@ -138,9 +138,10 @@ built by capi/package.sh)
 
 The standalone executables and the C API libraries contain, statically
 linked or embedded: Lua 5.5.1, PCRE2 10.47, zlib 1.3.2, Brotli 1.2.0,
-liblzma 5.8.4, libbz2 1.0.8, luafilesystem 1.9.0, digest 0.0.1, carray,
-lpcre, compress.brotli, compress.zlib, compress.lzma and compress.bzip2
-0.0.1, cipher.aes and cipher.rc4 0.0.1 (all listed above), the lexiftool
+liblzma 5.8.4, libbz2 1.0.8, luafilesystem, digest, carray, lpcre,
+compress.brotli, compress.zlib, compress.lzma, compress.bzip2, cipher.aes
+and cipher.rc4 (each in its latest release at build time; all listed
+above), the lexiftool
 modules, Geolocation.dat and the character data of GCStringData.lua; builds
 whose entries are zstd-compressed (SA_COMPRESS=zstd; the macOS and Windows
 C API libraries) also the Zstandard 1.5.7 decoder. The full license text of

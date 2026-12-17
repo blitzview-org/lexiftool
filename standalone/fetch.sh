@@ -1,11 +1,14 @@
 #!/bin/sh
 # fetch.sh - runs during every builder image build (Dockerfile.*):
-# downloads the third-party sources into the current directory and
-# verifies each one against its pinned SHA256. This file is the ONLY
-# place where versions are pinned; all three images use it, so the
-# Windows, macOS and Linux executables are built from identical sources.
+# downloads the third-party sources into the current directory. The C
+# libraries are pinned here (URL + SHA256, the only place with their
+# versions); the Lua C modules are taken at their latest release, as
+# LUAMODS names them (standalone/luamods.sh; the Makefile resolves it once
+# and passes it to all three images, so the Windows, macOS and Linux
+# executables are built from identical sources).
 #
-# The tarball names written here are what deps.sh unpacks.
+# The tarball names written here are what deps.sh unpacks; luamods.txt
+# (the LUAMODS line) is where deps.sh takes the modules' versions from.
 
 set -eu
 
@@ -49,29 +52,17 @@ fetch bzip2.tar.gz \
     ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269 \
     https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz
 
-# ---- Lua C modules (the same versions the LuaRocks install uses) -------------
-fetch luafilesystem.tar.gz \
-    1142c1876e999b3e28d1c236bf21ffd9b023018e336ac25120fb5373aade1450 \
-    https://github.com/keplerproject/luafilesystem/archive/refs/tags/v1_9_0.tar.gz
-fetch carray.tar.gz \
-    3164711b73670c6138ce3407057a566c467a4849d056047d7741d24f0069eced \
-    https://github.com/osch/lua-carray/archive/refs/tags/v0.0.5.tar.gz
+# ---- Lua C modules: the latest release of each (luamods.sh) ------------------
+# GitHub's tarball of the release tag; no checksum to compare with, as the
+# version is only known now
+LUAMODS=${LUAMODS:-$(sh "$(dirname "$0")/luamods.sh")}
+for m in $LUAMODS; do
+    name=${m%%=*} rest=${m#*=}
+    repo=${rest%@*} tag=${rest##*@}
+    curl -fsSL --retry 3 -o "$name.tar.gz" \
+        "https://github.com/$repo/archive/refs/tags/$tag.tar.gz"
+    echo "fetch.sh: $name $tag ($repo)"
+done
+echo "$LUAMODS" > luamods.txt
 
-# lpcre/compress/digest/cipher: release tag v0.0.1, same tag the published LuaRocks
-# rockspecs pin (their source.url is the GitHub .zip of this tag; fetch.sh
-# uses the .tar.gz of the same tag instead, since deps.sh unpacks
-# everything with "tar xf").
-LPCRE_URL=https://github.com/osch/lua-lpcre/archive/v0.0.1.tar.gz
-LPCRE_SHA256=42d3708e1eb71a09f8f59932b81c9a3754d22550f1f39758f73d749a84600514
-COMPRESS_URL=https://github.com/osch/lua-compress/archive/v0.0.1.tar.gz
-COMPRESS_SHA256=581b4fd071575c91959d9d0a53b036d594775a66f96f1c4fc96de60ba08a2596
-DIGEST_URL=https://github.com/osch/lua-digest/archive/v0.0.1.tar.gz
-DIGEST_SHA256=bfc261ffb78e133c19669fe41bd57098d83f4866d7c340a2a6f7a4521cad3043
-CIPHER_URL=https://github.com/osch/lua-cipher/archive/v0.0.1.tar.gz
-CIPHER_SHA256=520f9dd9a6823f621b3e00213b4b4c7fce4e62cb7c86edb26f8135633c02699d
-fetch lpcre.tar.gz "$LPCRE_SHA256" "$LPCRE_URL"
-fetch compress.tar.gz "$COMPRESS_SHA256" "$COMPRESS_URL"
-fetch digest.tar.gz "$DIGEST_SHA256" "$DIGEST_URL"
-fetch cipher.tar.gz "$CIPHER_SHA256" "$CIPHER_URL"
-
-echo "fetch: all sources verified"
+echo "fetch: all sources downloaded, the pinned ones verified"

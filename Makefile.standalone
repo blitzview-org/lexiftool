@@ -34,6 +34,12 @@ SA_SOURCE_DATE_EPOCH ?= $(shell git -C $(CURDIR) log -1 --pretty=%ct 2>/dev/null
 # ExifTool version, e.g. vX.Y.0) means this is never just a bare commit
 # hash once that tag exists
 SA_IDENTITY ?= $(shell git -C $(CURDIR) describe --tags --always --long --dirty --match 'v*' 2>/dev/null || echo Unknown)
+# the Lua C modules at their latest release (standalone/luamods.sh),
+# resolved here on the host and passed to every image build as LUAMODS: all
+# three images get the same tags, and a new release rebuilds the images
+# from fetch.sh on (an unchanged one keeps the cached image). Resolved once
+# per make run, on first use, so every image of the run gets the same tags
+SA_LUAMODS ?= $(eval SA_LUAMODS := $(shell sh standalone/luamods.sh))$(SA_LUAMODS)
 # 1 = bytecode without debug information (luac -s); see standalone/README.md
 SA_STRIP_BYTECODE ?= 0
 # codec of the embedded entries: 0 (uncompressed, the default) | zstd (each
@@ -55,7 +61,9 @@ standalone-images: image-windows image-macos image-linux
 # Builder image per platform: toolchain + all third-party dependencies
 # (build context: standalone/ only)
 image-windows image-macos image-linux: image-%:
-	$(SA_PODMAN) build -f standalone/Dockerfile.$* -t $(SA_IMAGE)-$* standalone
+	@test -n "$(SA_LUAMODS)" || { echo "standalone/luamods.sh: no Lua module releases resolved" >&2; exit 1; }
+	$(SA_PODMAN) build --build-arg LUAMODS="$(SA_LUAMODS)" \
+		-f standalone/Dockerfile.$* -t $(SA_IMAGE)-$* standalone
 
 windows macos linux: %: image-%
 	$(SA_PODMAN) run --rm \

@@ -47,12 +47,20 @@ set -eux
 PLATFORM="${1:?usage: deps.sh windows|linux|macos|linux-tsan}"
 PREFIX=/opt/lx
 
-# Module version strings, as LuaRocks would pass them (-D<NAME>_VERSION).
-CARRAY_VERSION=0.0.5
-LPCRE_VERSION=0.0.1
-COMPRESS_VERSION=0.0.1
-LUA_DIGEST_VERSION=0.0.1
-CIPHER_VERSION=0.0.1
+# Module version strings, as LuaRocks would pass them (-D<NAME>_VERSION):
+# the release tags fetch.sh downloaded (luamods.txt), without the leading
+# "v" and with "_" as "." (luafilesystem's v1_9_0 -> 1.9.0).
+luamod_version() {  # luamod_version NAME
+    v=$(tr ' ' '\n' < /usr/src/luamods.txt | sed -n "s/^$1=.*@//p" | sed -e 's/^v//' -e 's/_/./g')
+    [ -n "$v" ] || { echo "deps.sh: no version of $1 in luamods.txt" >&2; exit 1; }
+    echo "$v"
+}
+LFS_VERSION=$(luamod_version luafilesystem)
+CARRAY_VERSION=$(luamod_version carray)
+LPCRE_VERSION=$(luamod_version lpcre)
+COMPRESS_VERSION=$(luamod_version compress)
+LUA_DIGEST_VERSION=$(luamod_version digest)
+CIPHER_VERSION=$(luamod_version cipher)
 
 cd /usr/src
 
@@ -125,7 +133,7 @@ brotli        1.2.0
 zstd          1.5.7 (decoder only)
 liblzma       5.8.4 (XZ Utils, without threads)
 libbz2        1.0.8
-luafilesystem 1.9.0
+luafilesystem $LFS_VERSION
 carray        $CARRAY_VERSION
 lpcre         $LPCRE_VERSION
 compress      $COMPRESS_VERSION (compress.brotli, compress.zlib, compress.lzma,

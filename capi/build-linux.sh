@@ -67,7 +67,8 @@
 #             library itself are the system's, not instrumented.
 #   tsan-embedded  ThreadSanitizer over the embedded build, in a container
 #             of the builder image (its gcc): every dependency built from
-#             the sources of standalone/fetch.sh by standalone/deps.sh
+#             the sources of standalone/fetch.sh (the Lua C modules at
+#             their latest release) by standalone/deps.sh
 #             linux-tsan (once, into capi/build/tsan-embedded/lib), the own
 #             objects of "embedded", test_threads and test_capi, all with
 #             -fsanitize=thread, run as for "tsan". Only the C library is
@@ -388,12 +389,13 @@ tsan-embedded)
     lib="$obj/lib"
     # the dependencies, instrumented: standalone/deps.sh linux-tsan over
     # the sources of standalone/fetch.sh (downloaded and built once; again
-    # when either script changes)
-    key=$(cat "$SA/fetch.sh" "$SA/deps.sh" | sha256sum | cut -c1-16)
+    # when either script changes or a Lua C module has a new release)
+    LUAMODS=$(sh "$SA/luamods.sh"); export LUAMODS
+    key=$( { cat "$SA/fetch.sh" "$SA/deps.sh"; echo "$LUAMODS"; } | sha256sum | cut -c1-16)
     if [ "$(cat "$lib/key" 2>/dev/null)" != "$key" ]; then
         rm -rf "$lib" "$obj/src"; mkdir -p "$lib" "$obj/src"
         (cd "$obj/src" && sh "$SA/fetch.sh") > "$obj/fetch.log" 2>&1 || { cat "$obj/fetch.log"; exit 1; }
-        cp "$obj/src"/*.tar.* /usr/src/
+        cp "$obj/src"/*.tar.* "$obj/src/luamods.txt" /usr/src/
         sh "$SA/deps.sh" linux-tsan > "$obj/deps.log" 2>&1 || { tail -40 "$obj/deps.log"; exit 1; }
         cp "$LX/lib/x86_64-tsan"/*.a "$lib/"
         rm -rf "$obj/src"
