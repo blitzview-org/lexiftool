@@ -1,0 +1,10 @@
+[{
+  "SourceFile": "*",
+  "System:FileName": "out/name.jpg",
+  "Directory": "out",
+  "File:System:SymLink": "out/sym.jpg",
+  "HardLink": "out/hard.jpg",
+  "Geosync": "0:0:5",
+  "Artist": "Lexi Artist",
+  "Copyright": "Lexi Copyright"
+}]

@@ -668,6 +668,7 @@ Canon.canonLensTypes = { -- #4
     [4160] = 'Canon EF-S 35mm f/2.8 Macro IS STM', -- #42
     [4208] = 'Sigma 56mm f/1.4 DC DN | C or other Sigma Lens', -- #forum10603
     [4208.1] = 'Sigma 30mm F1.4 DC DN | C', -- #github#83 (016)
+    [4208.2] = 'Sigma 16mm F1.4 DC DN | C', -- #github567
     [4464] = 'Sigma 18-50mm F2.8 DC DN | C', -- #github486 (021)
     [4976] = 'Sigma 16-300mm F3.5-6.7 DC OS | C', -- #50 (025)
     [6512] = 'Sigma 12mm F1.4 DC | C', -- #github#352 (025)

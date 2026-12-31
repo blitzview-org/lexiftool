@@ -73,7 +73,7 @@
 -- (the script's own file scope, see the Port notes)
 local _ENV = setmetatable({}, { __index = _G }) -- luacheck: ignore 211/_ENV
 
-local version = '13.69'
+local version = '13.72'
 
 -- ($^W = 1 -- enable global warnings: Lua has no counterpart)
 
@@ -2621,6 +2621,7 @@ function GetImageInfo(et, orig)
     end
 
     local pipe = file
+    et.TRUST_PIPE = nil
     if doUnzip then
         -- pipe through gzip or bzip2 if necessary
         local isZip, zipType = isMatch(file, [[(?i)\.(gz|bz2)$]])
@@ -3798,6 +3799,9 @@ function SetImageInfo(et, file, orig)
                 -- force UTF-8 if the database was JSON
                 local old = et:Options('Charset')
                 if csv == 'JSON' then et:Options('Charset', 'UTF8') end
+                -- tags too dangerous to copy from database
+                local dangerous = { sourcefile = 1, filename = 1, directory = 1,
+                    ['symlink'] = 1, hardlink = 1 }
                 -- read tags for SourceFile '*' plus the specific file
                 for _, f in ipairs({ '*', MyConvertFileName(et, file) }) do
                     local csvInfo = database[f]
@@ -3826,10 +3830,10 @@ function SetImageInfo(et, file, orig)
                         -- prepare a dummy ExifTool object to hold appropriate tags from the database
                         if not csvEtPrt then csvEtPrt = ExifTool:new() end
                         for _, csvTag in ipairs(OrderedKeys(csvInfo)) do
-                            if isMatch(csvTag, [[(?i)^([-_0-9A-Z]+:)*(SourceFile|Directory|FileName)$]]) then goto nextCsvTag end
                             do
                                 local grps = split(':', csvTag)
                                 local name = table.remove(grps)
+                                if dangerous[lc(name)] then goto nextCsvTag end
                                 while #grps < 2 do unshift(grps, 'All') end
                                 if isMatch(name, '#$') then
                                     name = subst(name, '#$', '')
@@ -3857,8 +3861,8 @@ function SetImageInfo(et, file, orig)
                         end
                         -- run through tags in database order
                         for _, csvTag in ipairs(OrderedKeys(csvInfo)) do
-                            -- don't write SourceFile, Directory or FileName
-                            if isMatch(csvTag, [[(?i)^([-_0-9A-Z]+:)*(SourceFile|Directory|FileName)$]]) then goto nextDbTag end
+                            local ok, dbName = isMatch(csvTag, [[([-\w]+)$]])
+                            if ok and dangerous[lc(dbName)] then goto nextDbTag end
                             if #exclTags > 0 then
                                 local excluded
                                 for _, exclTag in ipairs(exclTags) do     -- ExclMatch:
@@ -4854,7 +4858,19 @@ end
 --------------------------------------------------------------------------------
 -- Scan directory for image files
 -- Inputs: 0) ExifTool ref, 1) directory name, 2) list ref to return file names
-function ScanDir(et, dir, list)
+--         3) lookup for ID's of directories already processed
+function ScanDir(et, dir, list, doneDir)
+    local stat = perl.stat(dir)
+    if stat and truthy(stat.ino) then
+        local id = perlStr(stat.dev) .. ':' .. perlStr(stat.ino)
+        if not doneDir then
+            doneDir = { }
+        elseif doneDir[id] then
+            Warning(et, 'Skipping directory cycle - ' .. dir .. "\n")
+            return
+        end
+        doneDir[id] = 1
+    end
     local fileList, done, utf8Name, endThisDir
     local winSurrogate
     local enc = et:Options('CharsetFileName')
@@ -4913,7 +4929,7 @@ function ScanDir(et, dir, list)
                 if isMatch(file, [[^\.]]) and recurse == 1 then goto nextFile end
                 -- note: this doesn't work in Windows cmd (see forum17243)
                 if ignore[file] or (ignore.SYMLINKS and perl.filetest('l', path)) then goto nextFile end
-                ScanDir(et, path, list)
+                ScanDir(et, path, list, doneDir)
                 if end_ then break end
                 goto nextFile
             end

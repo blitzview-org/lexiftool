@@ -218,6 +218,203 @@ for c, line in pairs({
             { ref = { (line:gsub('type', 'type [x2]', 1)) }, test = { line } } } } }
 end
 
+-- The hex variant of PDBModifyDate in EXE.pm, used for a PE file with a REPRO
+-- debug entry, lacks the Format 'int32u' of the date variant, so exiftool
+-- prints only the first byte of the hash (doc/differences.md "PE files of
+-- reproducible builds"); lex_EXE_Repro.exe.
+Known.WHY_EXE_REPRO = 'EXE.pm lacks the Format of the hex PDBModifyDate, so only the first byte of the value ' ..
+    'is read; the port reads all four'
+for c, hunk in pairs({
+    ['read/default'] = { 'PDB Modify Date                 : 0x000000c4', 'PDB Modify Date                 : 0xf1e2d3c4' },
+    ['read/a-u-ee-G1'] = { '[EXE]           PDB Modify Date                 : 0x000000c4',
+                           '[EXE]           PDB Modify Date                 : 0xf1e2d3c4' },
+    ['read/exe-j'] = { '  "EXE:PDBModifyDate": "0x000000c4",', '  "EXE:PDBModifyDate": "0xf1e2d3c4",' },
+    ['read/exe-n'] = { '[EXE]           PDBModifyDate                   : 196',
+                       '[EXE]           PDBModifyDate                   : 4058174404' },
+}) do
+    Known.GOLDEN[c .. '/lex_EXE_Repro.exe'] = {
+        form = 'upstream-fix', why = Known.WHY_EXE_REPRO,
+        edits = { ['stdout.txt'] = { { ref = { hunk[1] }, test = { hunk[2] } } } } }
+end
+Known.GOLDEN['read/exe-v3/lex_EXE_Repro.exe'] = {
+    form = 'upstream-fix', why = Known.WHY_EXE_REPRO,
+    edits = { ['stdout.txt'] = { {
+        ref = { '  | PDBModifyDate = 196',
+                '  | - Tag 0x0000 (1 bytes, int8u[1]):',
+                '  |     0438: c4                                              [.]' },
+        test = { '  | PDBModifyDate = 4058174404',
+                 '  | - Tag 0x0000 (4 bytes, int32u[1]):',
+                 '  |     0438: c4 d3 e2 f1                                     [....]' } } } } }
+-- Nikon.pm GetTagEnd takes the tag ID of the last tag as its byte offset, so
+-- the int32u %RecordingInfoZ6III is only decrypted up to byte 46 and the card
+-- write speeds behind it are garbage (doc/differences.md "Recording info of
+-- Z6III videos"); lex_Nikon_Z6IIIRecording.jpg.
+Known.WHY_NIKON_RECORDING = 'Nikon.pm decrypts %RecordingInfoZ6III only partly (GetTagEnd ignores the FORMAT ' ..
+    'of the table); the port decrypts the whole block'
+do
+    local function speeds(lines)
+        local ref, test = {}, {}
+        for i, l in ipairs(lines) do
+            ref[i], test[i] = l[1], l[2]
+        end
+        return { ref = ref, test = test }
+    end
+    local names = { { 'Card Write Speed Max            ', '3472.5 MB/s', '87.5 MB/s' },
+                    { 'Card Write Speed Min            ', '2644.7 MB/s', '12.0 MB/s' },
+                    { 'Card Write Speed Average        ', '2630.1 MB/s', '55.5 MB/s' } }
+    local unknown = { { 'Card Write Speed Last 20        ',
+                        '856292885 3306336963 2272208545 2039853999 2607976301 3982455643 1871751033 559550663 ' ..
+                        '67082309 358895859 1461004497 3375321567 1802013085 1025577355 1066310057 1910814455 ' ..
+                        '3538270965 1694432803 637790721 414840591',
+                        '1000000 2000000 3000000 4000000 5000000 6000000 7000000 8000000 9000000 10000000 ' ..
+                        '11000000 12000000 13000000 14000000 15000000 16000000 17000000 18000000 19000000 20000000' },
+                      { 'Card Write Speed Next Slot      ', '991880332', '1' },
+                      { 'Recording Event Flags           ', '0xfda9232', '0x1a2b' } }
+    local default, all, json, num = {}, {}, {}, {}
+    for _, n in ipairs(names) do
+        default[#default + 1] = { n[1] .. ': ' .. n[2], n[1] .. ': ' .. n[3] }
+        all[#all + 1] = { '[Nikon]         ' .. n[1] .. ': ' .. n[2], '[Nikon]         ' .. n[1] .. ': ' .. n[3] }
+        local key = '  "Nikon:' .. n[1]:gsub(' ', '') .. '": "'
+        json[#json + 1] = { key .. n[2] .. '",', key .. n[3] .. '",' }
+    end
+    for _, n in ipairs(unknown) do
+        all[#all + 1] = { '[Nikon]         ' .. n[1] .. ': ' .. n[2], '[Nikon]         ' .. n[1] .. ': ' .. n[3] }
+    end
+    for _, n in ipairs({ { 'Max    ', '3472.461981', '87.5' }, { 'Min    ', '2644.735403', '12' },
+                         { 'Average', '2630.124777', '55.5' } }) do
+        local name = '[Nikon]         ' .. string.format('%-32s', 'CardWriteSpeed' .. n[1]:gsub(' ', '')) .. ': '
+        num[#num + 1] = { name .. n[2], name .. n[3] }
+    end
+    for c, lines in pairs({ ['read/default'] = default, ['read/a-u-ee-G1'] = all, ['read/canon-nikon-j'] = json,
+                            ['read/canon-nikon-n'] = num }) do
+        Known.GOLDEN[c .. '/lex_Nikon_Z6IIIRecording.jpg'] = {
+            form = 'upstream-fix', why = Known.WHY_NIKON_RECORDING, edits = { ['stdout.txt'] = { speeds(lines) } } }
+    end
+end
+
+-- The RawConvInv of PortraitImpressionHue/-Brightness turns off the check of
+-- the new value in Nikon.pm, so that 99 is written as -29 (doc/differences.md
+-- "Portrait impression values out of range").
+Known.WHY_NIKON_HUE = 'Nikon.pm doesn\'t check a new PortraitImpressionHue and writes one out of range ' ..
+    'modulo 256; the port rejects it'
+Known.GOLDEN['write/w-nikon-hue-range/lex_Nikon_Info1.jpg'] = {
+    form = 'upstream-fix', why = Known.WHY_NIKON_HUE,
+    edits = {
+        ['exit.txt'] = { { ref = { '0' }, test = { '1' } } },
+        ['stat.txt'] = { {
+            ref = { './in/lex_Nikon_Info1.jpg\t1547 runtime <mode>\t8839a00be624bcdb',
+                    './in/lex_Nikon_Info1.jpg_original\t1547 fixed <mode>\t156935e1f5b1afdb' },
+            test = { './in/lex_Nikon_Info1.jpg\t1547 fixed <mode>\t156935e1f5b1afdb' } } },
+        ['stderr.txt'] = { {
+            ref = { "Character in 'C' format wrapped in pack at <REPO>/vendor/exiftool/lib/Image/ExifTool.pm " ..
+                    'line 6045, <EXIFTOOL_FILE2> chunk 6.' },
+            test = { 'Warning: Value above int8u maximum for Nikon:PortraitImpressionHue', 'Nothing to do.' } } },
+        ['stdout.txt'] = { { ref = { '    1 image files updated' }, test = { } } },
+    } }
+
+-- -listx (sorted) shows the type of the two tags; the MISB entry above
+-- covers the same cases
+for _, label in ipairs({ 'd-listx-all', 'd-listx-lang0' }) do
+    local k = Known.GOLDEN['dir/' .. label .. '/all']
+    local line = " <tag id='0' name='PDBModifyDate' index='1' type='int8u' writable='false'>"
+    local fixed = line:gsub('int8u', 'int32u')
+    table.insert(k.edits['stdout.txt'], 1, { ref = { line, line }, test = { fixed, fixed } })
+    k.why = k.why .. '; ' .. Known.WHY_EXE_REPRO
+end
+
+-- JPEG XL files with JPEG reconstruction data (doc/differences.md): JXL.pm
+-- loses metadata, or damages the file, in the cases below. `written` is an
+-- edit of a written file in stat.txt: name, then size, times and hash of the
+-- reference and of the port.
+Known.WHY_JBRD_COPY = 'JXL.pm Finish_jbrd copies unchanged boxes with length and type exchanged; ' ..
+    'the port copies them as they are'
+Known.WHY_JBRD_KEEP = 'JXL.pm Finish_jbrd deletes the groups excluded from -all= and the Adobe segment ' ..
+    'as well; the port keeps them, as both do for a JPEG'
+Known.WHY_JBRD_NEW = 'JXL.pm Finish_jbrd silently doesn\'t write new XMP when the jbrd box is deleted; ' ..
+    'the port adds an XMP box'
+Known.WHY_JBRD_EXTXMP = 'JXL.pm Finish_jbrd appends extended XMP in file order, which fails here, and its ' ..
+    'ForceWrite rewrites the next file; the port puts it in order and merges it'
+Known.WHY_JBRD_EMPTY = 'JXL.pm Finish_jbrd ignores the XMP box after an empty Brotli EXIF box; the port reads it'
+Known.WHY_JBRD_LOSS = 'JXL.pm Finish_jbrd writes the file without the EXIF or XMP it can\'t store, and only ' ..
+    'the last of two XMP boxes; the port reports an error and writes nothing'
+local function written(name, ref, test)
+    local function line(v) return ('./%s\t%d %s <mode>\t%s'):format(name, v[1], v[2], v[3]) end
+    return { ref = { line(ref) }, test = { line(test) } }
+end
+for c, e in pairs({
+    ['write/w-jxl-jbrd-noop/JXL3.jxl'] = { Known.WHY_JBRD_COPY, written('out/JXL3.jxl',
+        { 722, 'runtime', 'cf169032736fa327' }, { 722, 'runtime', '46124fff2b1b0272' }) },
+    ['write/w-jxl-jbrd-noop/JXL4.jxl'] = { Known.WHY_JBRD_COPY, written('out/JXL4.jxl',
+        { 865, 'runtime', '39b63b15595c7e70' }, { 865, 'runtime', '7d8c5192d405ac9f' }) },
+    ['dir/d-jxl-jbrd-late-all/all'] = { Known.WHY_JBRD_COPY, written('out/Late.jxl',
+        { 263, 'runtime', 'b0fa736ec9aa933e' }, { 263, 'runtime', '209b98ec7ee3da91' }) },
+    ['write/w-jxl-jbrd-keep/JXL3.jxl'] = { Known.WHY_JBRD_KEEP, written('in/JXL3.jxl',
+        { 263, 'runtime', '209b98ec7ee3da91' }, { 322, 'runtime', '8b91559c536150dc' }) },
+    ['write/w-jxl-jbrd-keep/lex_Jpeg2000_JXLOrient.jxl'] = { Known.WHY_JBRD_KEEP, written('in/lex_Jpeg2000_JXLOrient.jxl',
+        { 312, 'runtime', '9daa1b874835189b' }, { 378, 'runtime', 'b3886b3c6955a2d5' }) },
+    ['write/w-jxl-jbrd-keep-xmp/lex_JXL_JbrdExtended.jxl'] = { Known.WHY_JBRD_KEEP, written('in/lex_JXL_JbrdExtended.jxl',
+        { 263, 'runtime', '209b98ec7ee3da91' }, { 885, 'runtime', '3a2cf75077125188' }) },
+    ['dir/d-jxl-jbrd-adobe-del/all'] = { Known.WHY_JBRD_KEEP, written('out/Adobe.jxl',
+        { 263, 'runtime', '209b98ec7ee3da91' }, { 284, 'runtime', '75488c8239ddb26e' }) },
+    ['write/w-jxl-jbrd-del-edit/lex_Jpeg2000_JXLOrient.jxl'] = { Known.WHY_JBRD_NEW, written('in/lex_Jpeg2000_JXLOrient.jxl',
+        { 338, 'runtime', '5941d7edc6a7ddd7' }, { 3169, 'runtime', 'a51605a658e1454e' }) },
+    ['dir/d-jxl-jbrd-empty-w/all'] = { Known.WHY_JBRD_EMPTY, written('out/EmptyExif.jxl',
+        { 3121, 'runtime', '665e1239dffe61e4' }, { 3205, 'runtime', '96d24d9cb275e027' }) },
+}) do
+    Known.GOLDEN[c] = { form = 'upstream-fix', why = e[1], edits = { ['stat.txt'] = { e[2] } } }
+end
+Known.GOLDEN['dir/d-jxl-jbrd-empty/all'] = {
+    form = 'upstream-fix', why = Known.WHY_JBRD_EMPTY,
+    edits = { ['stdout.txt'] = { {
+        ref = { '[System]        File Size                       : 676 bytes' },
+        test = { '[System]        File Size                       : 676 bytes',
+                 '[XMP-dc]        Subject                         : Test',
+                 '[XMP-x]         XMP Toolkit                     : Image::ExifTool 13.70' } } } } }
+Known.GOLDEN['dir/d-jxl-jbrd-loss-w/all'] = {
+    form = 'upstream-fix', why = Known.WHY_JBRD_LOSS,
+    edits = {
+        ['exit.txt'] = { { ref = { '0' }, test = { '1' } } },
+        ['stat.txt'] = { { ref = { './out/BadExif.jxl\t726 runtime <mode>\t628e28dfe5aa1664',
+                                   './out/LargeXMP.jxl\t326 runtime <mode>\t87063c1b4949c176',
+                                   './out/TwoXMP.jxl\t629 runtime <mode>\t99706e17f3bca6d0' }, test = { } } },
+        ['stderr.txt'] = { { ref = { 'Warning: Bad Exif header - BadExif.jxl', 'Warning: XMP too large - LargeXMP.jxl' },
+                             test = { 'Error: Bad Exif header - BadExif.jxl',
+                                      'Error: Multiple XMP boxes before main image - TwoXMP.jxl',
+                                      'Error: XMP too large - LargeXMP.jxl' } } },
+        ['stdout.txt'] = { { ref = { '    3 image files created' },
+                             test = { '    0 image files updated', '    3 files weren\'t updated due to errors' } } },
+    } }
+Known.GOLDEN['write/w-jxl-jbrd-del-edit/lex_JXL_JbrdExtended.jxl'] = {
+    form = 'upstream-fix', why = Known.WHY_JBRD_EXTXMP,
+    edits = {
+        ['exit.txt'] = { { ref = { '1' }, test = { '0' } } },
+        ['stat.txt'] = { {
+            ref = { './in/lex_JXL_JbrdExtended.jxl\t1384 fixed <mode>\t1e31ab16f8ea895e' },
+            test = { './in/lex_JXL_JbrdExtended.jxl\t3437 runtime <mode>\t68506213c0f57173',
+                     './in/lex_JXL_JbrdExtended.jxl_original\t1384 fixed <mode>\t1e31ab16f8ea895e' } } },
+        ['stderr.txt'] = { { ref = { 'Error: XMP format error (no closing tag for x:xmpmeta) - in/lex_JXL_JbrdExtended.jxl' },
+                             test = { } } },
+        ['stdout.txt'] = { { ref = { '    0 image files updated', '    1 files weren\'t updated due to errors' },
+                             test = { '    1 image files updated' } } },
+    } }
+-- (the hashes of the two files with new XMP depend on exiftool's version)
+Known.GOLDEN['dir/d-jxl-jbrd-next/all'] = {
+    form = 'upstream-fix', why = Known.WHY_JBRD_EXTXMP,
+    edits = {
+        ['exit.txt'] = { { ref = { '1' }, test = { '0' } } },
+        ['stat.txt'] = {
+            { ref = { './XMP.jpg\t9680 runtime <mode>\tae73b63d7154efe4',
+                      './XMP.jpg_original\t10314 fixed <mode>\te39a4866441f2a94' },
+              test = { './XMP.jpg\t10314 fixed <mode>\te39a4866441f2a94' } },
+            { ref = { './lex_JXL_JbrdExtended.jxl\t1384 fixed <mode>\t1e31ab16f8ea895e' },
+              test = { './lex_JXL_JbrdExtended.jxl\t3270 runtime <mode>\t6928d9f98e56f259',
+                       './lex_JXL_JbrdExtended.jxl_original\t1384 fixed <mode>\t1e31ab16f8ea895e' } } },
+        ['stderr.txt'] = { { ref = { 'Error: XMP format error (no closing tag for x:xmpmeta) - lex_JXL_JbrdExtended.jxl' },
+                             test = { } } },
+        ['stdout.txt'] = { { ref = { '    1 files weren\'t updated due to errors' },
+                             test = { '    1 image files unchanged' } } },
+    } }
+
 -- Perl's `use warnings` on the undef $7 in the NoteDates ValueConv of
 -- Photoshop.pm (a successful time zone match resets the capture variables
 -- before `$7 =~ /^Z/`), shown by -v as a ValueConv warning.

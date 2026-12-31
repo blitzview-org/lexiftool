@@ -18,9 +18,10 @@
 --
 -- Port notes:   complete (read-only module): Windows PE (incl. the version
 --               resource via ProcessPEDict/ProcessPEResources/
---               ProcessPEVersion and the CodeView debug tables), NE/LE/DOS,
---               Mach-O (fat binaries and the .a static-library archive
---               walk), ELF, PEF (classic MacOS), scripts and CHM files.
+--               ProcessPEVersion, the CodeView debug tables and the .pkgnote
+--               section), NE/LE/DOS, Mach-O (fat binaries and the .a
+--               static-library archive walk), ELF (header and UAPI.8 notes),
+--               PEF (classic MacOS), scripts and CHM files.
 --               All tables, lookups and subs are present.
 --------------------------------------------------------------------------------
 
@@ -33,7 +34,7 @@ local uc = perl.uc
 local perlTruthy, num, hget, length, unpack, split = perl.truthy, perl.num, perl.hget, perl.length, perl.unpack, perl.split
 local matches, isMatch, subst, substN = perl.matches, perl.isMatch, perl.subst, perl.substN
 local GetTagTable, SetByteOrder = ExifTool.GetTagTable, ExifTool.SetByteOrder
-local Get8u, Get16u, Get32u, Get32s = ExifTool.Get8u, ExifTool.Get16u, ExifTool.Get32u, ExifTool.Get32s
+local Get16u, Get32u, Get32s, Get64u = ExifTool.Get16u, ExifTool.Get32u, ExifTool.Get32s, ExifTool.Get64u
 
 local EXE = {}
 
@@ -217,7 +218,9 @@ EXE.Main = {
         This module extracts information from various types of Windows, MacOS and
         Unix executable and library files.  The first table below lists information
         extracted from the header of Windows PE (Portable Executable) EXE files and
-        DLL libraries.
+        DLL libraries.  As well as these tags, JSON-format
+        L<UAPI.8 tags|Image::ExifTool::TagNames/EXE UAPI8 Tags> tags are also
+        extracted if they exist.
     ]],
     [0] = {
         Name = 'MachineType',
@@ -266,7 +269,13 @@ EXE.Main = {
             [0xec20] = 'Dotnet 0xEC20',
         },
     },
-    [2] = int32uTime { Name = 'TimeStamp' },
+    [2] = { int32uTime {
+        Name = 'TimeStamp',
+        Condition = function(self) return not perlTruthy(self.ImageTypeRepro) end,
+    }, {
+        Name = 'TimeStampRepro',
+        PrintConv = function(_self, val) return sprintf("0x%.8x",val) end,
+    } },
     [9] = {
         Name = 'ImageFileCharacteristics',
         -- ref https://docs.microsoft.com/en-us/windows/desktop/api/winnt/ns-winnt-image_file_header
@@ -362,10 +371,17 @@ EXE.DebugRSDS = {
     GROUPS = { [2] = 'Other' },
     PROCESS_PROC = ExifTool.ProcessBinaryData,
     NOTES = 'CodeView RSDS debug information found in some Windows EXE files.',
-    [0]  = int32uTime {
+    [0]  = { int32uTime {
         Name = 'PDBModifyDate',
+        Condition = function(self) return not perlTruthy(self.ImageTypeRepro) end,
         Notes = 'Taken from debug directory entry pointing to RSDS record.',
-    },
+    }, {
+        Name = 'PDBModifyDate',
+        -- (upstream: Format is missing here, so exiftool prints only the first
+        --  byte of the hash, as an int8u)
+        Format = 'int32u',
+        PrintConv = function(_self, val) return sprintf("0x%.8x",val) end,
+    } },
     [20] = { Name = 'PDBAge',       Format = 'int32u' },
     [24] = { Name = 'PDBFileName',  Format = 'string' },
 }
@@ -375,10 +391,17 @@ EXE.DebugNB10 = {
     GROUPS = { [2] = 'Other' },
     PROCESS_PROC = ExifTool.ProcessBinaryData,
     NOTES = 'CodeView NB10 debug information found in some Windows EXE files.',
-    [0]  = int32uTime {
+    [0]  = { int32uTime {
         Name = 'PDBModifyDate',
+        Condition = function(self) return not perlTruthy(self.ImageTypeRepro) end,
         Notes = 'Taken from debug directory entry pointing to NB10 record.',
-    },
+    }, {
+        Name = 'PDBModifyDate',
+        -- (upstream: Format is missing here, so exiftool prints only the first
+        --  byte of the hash, as an int8u)
+        Format = 'int32u',
+        PrintConv = function(_self, val) return sprintf("0x%.8x",val) end,
+    } },
     [8]  = int32uTime { Name = 'PDBCreateDate' },
     [12] = { Name = 'PDBAge',       Format = 'int32u' },
     [16] = { Name = 'PDBFileName',  Format = 'string' },
@@ -775,7 +798,10 @@ EXE.ELF = {
     PROCESS_PROC = ExifTool.ProcessBinaryData,
     GROUPS = { [2] = 'Other' },
     NOTES = [[
-        Information extracted from ELF (Unix) executable files and SO libraries.
+        Information extracted from ELF (Unix) executable files and SO libraries.  As
+        well as these tags, JSON-format
+        L<UAPI.8 tags|Image::ExifTool::TagNames/EXE UAPI8 Tags> tags are also
+        extracted if they exist.
     ]],
     [4] = {
         Name = 'CPUArchitecture',
@@ -929,6 +955,30 @@ EXE.CHM = {
     },
 }
 
+-- Common UAPI.8 properties
+-- (ref https://uapi-group.org/specifications/specs/package_metadata_for_executable_files/)
+EXE.UAPI8 = {
+    GROUPS = { [1] = 'JSON', [2] = 'Other' },
+    PROCESS_PROC = false, -- predeclaration, see below for implementation
+    NOTES = [[
+        The tags listed below are some common tags defined by the UAPI.8 Package
+        Metadata for Executable Files specification, but any existing tags will be
+        extracted.  This information is found in ELF and PE/COFF files. The family 1
+        group for these tags is "JSON" because they are stored in JSON format.  See
+        L<https://uapi-group.org/specifications/specs/package_metadata_for_executable_files/>
+        for the specification.
+    ]],
+    type         = 'PackagingType',
+    os           = 'OperatingSystemName',
+    osVersion    = 'OperatingSystemVersion',
+    name         = 'PackageName',
+    version      = 'PackageVersion',
+    architecture = 'PackageArchitecture',
+    osCpe        = 'OperatingSystemCPEName',
+    appCpe       = 'ApplicationCPEName',
+    debugInfoUrl = 'DebugInfoURL',
+}
+
 --------------------------------------------------------------------------------
 -- Extract information from a CHM file
 -- Inputs: 0) ExifTool object reference, 1) dirInfo reference
@@ -944,6 +994,17 @@ function EXE.ProcessCHM(et, dirInfo)
     ExifTool.SetByteOrder('II')
     et:ProcessDirectory({ DataPt = buff }, tagTablePtr)
     return 1
+end
+
+--------------------------------------------------------------------------------
+-- Process UAPI.8 JSON-format metadata
+-- Inputs: 0) ExifTool ref, 1) dirInfo ref, 2) tag table ref
+-- Returns: 1 on success
+function EXE.ProcessUAPI8(et, dirInfo, tagTablePtr)
+    local JSON = require('lexiftool.JSON')
+    local result = JSON.ProcessJSON(et, dirInfo, tagTablePtr)
+    if not perlTruthy(result) then et:Warn('UAPI.8 JSON format error') end
+    return result
 end
 
 --------------------------------------------------------------------------------
@@ -1159,17 +1220,26 @@ local function ProcessPEDict(et, dirInfo)
     local dirLen = #dataPt
     local sections = {}
     local dictInfo = {}
-    local rsrcFound
+    local rsrcFound, n, buff
 
     -- loop through all sections
-    local pos = 0
-    while pos + 40 <= dirLen do
+    for pos = 0, dirLen - 40, 40 do
         local name = substr(dataPt, pos, 8)
         local va = ExifTool.Get32u(dataPt, pos + 12)
         local size = ExifTool.Get32u(dataPt, pos + 16)
         local offset = ExifTool.Get32u(dataPt, pos + 20)
         -- remember the section offsets for the VirtualAddress lookup later
         sections[#sections + 1] = { Base = offset, Size = size, VirtualAddress = va }
+        -- read UAPI.8 pkgnote (untested)
+        if name == '.pkgnote' and size < 10000000 and perlTruthy(raf:Seek(offset, 0)) then
+            n, buff = raf:Read(size)
+            if n == size then
+                buff = subst(buff, [[(?s)\0.*]], '')  -- end at null termination
+                local tbl = GetTagTable('lexiftool.EXE.UAPI8')
+                et:ProcessDirectory({ DirName = 'UAPI8', DataPt = buff }, tbl)
+                goto next
+            end
+        end
         -- save details of the first resource section (or .text if .rsrc not found, ref forum11465)
         if (name == '.rsrc\0\0\0' and not rsrcFound and (function() rsrcFound = true return true end)()) or
            (name == '.text\0\0\0' and next(dictInfo) == nil) then
@@ -1181,7 +1251,7 @@ local function ProcessPEDict(et, dirInfo)
                 Sections = sections,
             }
         end
-        pos = pos + 40
+        ::next::
     end
     dirInfo.Sections = sections -- return section information
     -- process the first resource section
@@ -1257,6 +1327,115 @@ local function ExtractMachTags(et, dataPt, doObj)
         return true
     end
     return false
+end
+
+--------------------------------------------------------------------------------
+-- Process ELF file, including the UAPI.8 notes
+-- Inputs: 0) ExifTool ref, 1) dirInfo ref (with RAF and DataPt)
+-- Returns: 1 on success
+local function ProcessELF(et, dirInfo)
+    local raf = dirInfo.RAF
+    local dataPt = dirInfo.DataPt
+    local n, buff, section, secNames
+    local sections = {}
+
+    -- ELF identification (already validated "\x7fELF")
+    local class, order = unpack('x4CC', dataPt)
+    if not (class ~= 0 and class <= 2 and order ~= 0 and order <= 2) then return 0 end
+    SetByteOrder(order == 1 and 'II' or 'MM')
+    local is64 = (class == 2)
+
+    -- read the rest of the ELF header
+    local len = is64 and 64 or 52
+    local more = len - length(dataPt)
+    if more > 0 then
+        n, buff = raf:Read(more)
+        if n ~= more then return 0 end
+        dataPt = dataPt .. buff
+        dirInfo.DataPt = dataPt
+    end
+    local tagTablePtr = GetTagTable('lexiftool.EXE.ELF')
+    dirInfo.DirLen = len
+    et:ProcessDirectory(dirInfo, tagTablePtr)
+
+    -- override file type if this is a library or object file
+    local objType = et.VALUE.ObjectFileType
+    local override = hget({
+        [1] = { 'ELF object file', 'O' },
+        [3] = { 'ELF shared library', 'SO' },
+    }, perlTruthy(objType) and objType or 0)
+    if override then et:OverrideFileType(override[1], nil, override[2]) end
+
+    -- get information about section header table
+    local off, shOff
+    if is64 then off, shOff = 12, Get64u(dataPt,40) else off, shOff = 0, Get32u(dataPt,32) end
+    local shSize = Get16u(dataPt, 46 + off)
+    if not (shOff > 0 and shSize >= (is64 and 64 or 40)) then return 0 end
+    local shNum  = Get16u(dataPt, 48 + off)
+    local iNames = Get16u(dataPt, 50 + off)
+
+    -- read section header 0
+    if not perlTruthy(raf:Seek(shOff,0)) then return 0 end
+    n, buff = raf:Read(shSize)
+    if n ~= shSize then return 0 end
+    -- get extended numbers if necessary
+    if shNum == 0 then shNum = is64 and Get64u(buff,32) or Get32u(buff,20) end
+    if iNames == 0xffff then iNames = Get32u(buff, is64 and 40 or 24) end
+    if not (shNum > 0 and iNames < shNum) then return 0 end
+    -- read through remaining section headers
+    local i = 0
+    while true do
+        sections[i] = {
+            NPos = Get32u(buff, 0),   -- position of name string
+            Type = Get32u(buff, 4),   -- section type
+            Base = is64 and Get64u(buff,24) or Get32u(buff,16),
+            Size = is64 and Get64u(buff,32) or Get32u(buff,20),
+        }
+        i = i + 1
+        if i >= shNum then break end
+        n, buff = raf:Read(shSize)
+        if n ~= shSize then return 0 end
+    end
+    -- read section-name string table
+    section = sections[iNames]
+    if not perlTruthy(raf:Seek(section.Base, 0)) then return 0 end
+    n, secNames = raf:Read(section.Size)
+    if n ~= section.Size then return 0 end
+
+    -- parse ELF notes to find UAPI.8 JSON metadata
+    for j = 0, #sections do
+        section = sections[j]
+        if section.Type ~= 7 then goto nextSection end  -- only care about note sections
+        if section.NPos + 14 > length(secNames) then goto nextSection end
+        if substr(secNames,section.NPos,14) ~= ".note.package\0" then goto nextSection end
+        if not perlTruthy(raf:Seek(section.Base, 0)) then return 0 end
+        n, buff = raf:Read(section.Size)
+        if n ~= section.Size then return 0 end
+        do
+            local pos = 0
+            while pos + 12 <= length(buff) do
+                local nameLen = Get32u(buff, pos)
+                local descLen = Get32u(buff, pos + 4)
+                local type_   = Get32u(buff, pos + 8)
+                pos = pos + 12
+                local namePad = (nameLen + 3) & ~3
+                local descPad = (descLen + 3) & ~3
+                if pos + namePad + descPad > length(buff) then return 0 end
+                local name = substr(buff, pos, nameLen)
+                pos = pos + namePad + descPad
+                if name == "FDO\0" and type_ == 0xcafe1a7e then
+                    -- JSON must be null-terminated and null-padded
+                    local json, cnt = substN(substr(buff, pos - descPad, descLen), [[\0+$]], '')
+                    if perlTruthy(cnt) then
+                        local tbl = GetTagTable('lexiftool.EXE.UAPI8')
+                        et:ProcessDirectory({ DirName = 'UAPI8', DataPt = json }, tbl)
+                    end
+                end
+            end
+        end
+        ::nextSection::
+    end
+    return 1
 end
 
 --------------------------------------------------------------------------------
@@ -1394,6 +1573,17 @@ function EXE.ProcessEXE(et, dirInfo)
                     if not (perlTruthy(off) and perlTruthy(raf:Seek(off,0))) then return 1 end
                     n, buff = raf:Read(len)
                     if n ~= len then return 1 end
+                    -- pain in the ass: timestamps aren't valid if a REPRO entry (type 16)
+                    -- exists, so in this case return them as hex values not in the Time group
+                    pos = 0
+                    while pos+28<=len do
+                        if Get32u(buff,pos+12) == 16 then
+                            et.ImageTypeRepro = 1
+                            et.TAG_INFO.TimeStamp = EXE.Main[2][2]
+                            break
+                        end
+                        pos = pos + 28
+                    end
                     pos = 0
                     while pos+28<=len do
                         local type2 = Get32u(buff,pos+12)
@@ -1523,22 +1713,9 @@ function EXE.ProcessEXE(et, dirInfo)
     elseif isMatch(buff, [[^\x7fELF]]) and size >= 16 then
         et:SetFileType('ELF executable', nil, '')
         if fast3 then return 1 end
-        SetByteOrder(Get8u(buff,5) == 1 and 'II' or 'MM')
-        tagTablePtr = GetTagTable('lexiftool.EXE.ELF')
-        dirInfo_ = {
-            DataPt  = buff,
-            DataPos = 0,
-            DataLen = size,
-            DirLen  = size,
-        }
-        et:ProcessDirectory(dirInfo_, tagTablePtr)
-        -- override file type if this is a library or object file
-        local objType = et.VALUE.ObjectFileType
-        local override = hget({
-            [1] = { 'ELF object file', 'O' },
-            [3] = { 'ELF shared library', 'SO' },
-        }, perlTruthy(objType) and objType or 0)
-        if override then et:OverrideFileType(override[1], nil, override[2]) end
+        if not perlTruthy(ProcessELF(et, { RAF = raf, DataPt = buff })) then
+            et:Warn('Error processing ELF metadata')
+        end
         return 1
 --
 -- .a libraries
@@ -1608,5 +1785,7 @@ function EXE.ProcessEXE(et, dirInfo)
     et:SetFileType(type_, mime, ext)
     return 1
 end
+
+EXE.UAPI8.PROCESS_PROC = EXE.ProcessUAPI8
 
 return EXE

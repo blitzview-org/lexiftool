@@ -571,6 +571,15 @@ FujiFilm.Main = {
         PrintConv = function(_self, val) if val > 0 then return '+' .. str(val) end return val end,
         PrintConvInv = function(_self, val) return val + 0 end,
     },
+    [0x104a] = { -- #github558
+        Name = 'SmoothSkinEffect',
+        Writable = 'int32s',
+        PrintConv = {
+            [0] = 'Off',
+            [32] = 'Weak',
+            [64] = 'Strong',
+        },
+    },
     [0x104b] = { -- #forum10800,forum14319
         Name = 'BWMagentaGreen',
         Notes = 'positive values are green, negative values are magenta',
@@ -947,7 +956,16 @@ FujiFilm.Main = {
 
     [0x144d] = { Name = 'RollAngle',  Writable = 'rational64s' }, -- #forum14319
     -- 0x1450 - int32u - seen 0x00002000 when Area Optimal D Range is on (github535)
-    -- 0x1457 - int16u - seen 0x2000 when Area Optimal D Range is on (github535)
+    [0x1457] = { -- #github535/570
+        Name = 'AreaOptimalDRange',
+        Writable = 'int16u',
+        PrintConv = { [0] = 'Off', [32] = 'On' },
+    },
+    [0x1458] = { -- #github570
+        Name = 'AreaOptimalDRangeNight',
+        Writable = 'int16u',
+        PrintConv = { [0] = 'Off', [64] = 'On' },
+    },
     [0x1459] = { -- #github534
         Name = 'IQPriorityNoiseReduction',
         Writable = 'int8u',

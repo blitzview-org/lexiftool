@@ -236,6 +236,7 @@ function APP12.ProcessDucky(et, dirInfo, tagTablePtr)
     local pos = dirInfo.DirStart
     local dirEnd = pos + dirInfo.DirLen
     SetByteOrder('MM')
+    et:VerboseDir('APP12 Ducky')
     -- process all data blocks in Ducky segment
     while true do
         if pos + 4 > dirEnd then break end

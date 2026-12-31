@@ -6945,7 +6945,7 @@ QuickTime.Keys = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
     WRITE_PROC = false, -- predeclaration, see below for implementation
     CHECK_PROC = function(...) return CheckQTValue(...) end,
-    VARS = { LONG_TAGS = 10 },
+    VARS = { LONG_TAGS = 12 },
     WRITABLE = 1,
     -- (not PREFERRED when writing)
     GROUPS = { [1] = 'Keys' },
@@ -7051,8 +7051,8 @@ QuickTime.Keys = {
     ['spatial.aggressors-seen'] = 'SpatialAggressorsSeen',
 --
 -- the following tags aren't in the com.apple.quicktime namespace:
--- (Note: must add any non-'com' prefix to %fullKeysID in WriteQuickTime.pl
---  to avoid adding the 'com.apple.quicktime' prefix when writing)
+-- (Note: if any non-'com' prefixes are added below, they must be added to %fullKeysID
+--  in WriteQuickTime.pl to avoid adding the 'com.apple.quicktime' prefix when writing)
 --
     ['com.android.version'] = 'AndroidVersion',
     ['com.android.capture.fps'] = { Name = 'AndroidCaptureFPS', Writable = 'float' },
@@ -7060,8 +7060,9 @@ QuickTime.Keys = {
     ['com.android.model'] = 'AndroidModel',
     ['com.xiaomi.preview_video_cover'] = { Name = 'XiaomiPreviewVideoCover', Writable = 'int32s' },
     ['com.xiaomi.hdr10'] = { Name = 'XiaomiHDR10', Writable = 'int32s' },
-    ['xiaomi.exifInfo.videoinfo'] = 'XiaomiExifInfo',
-    ['samsung.android.utc_offset'] = { Name = 'AndroidTimeZone', Groups = { [2] = 'Time' } },
+    ['com.xiaomi.exifInfo.videoinfo'] = 'XiaomiExifInfo',
+    ['com.samsung.android.utc_offset'] = { Name = 'AndroidTimeZone', Groups = { [2] = 'Time' } },
+    ['com.samsung.android.logvideo'] = 'LogVideoInfo',
 --
 -- also seen
 --
@@ -7802,6 +7803,7 @@ QuickTime.SampleTable = {
 -- MP4 audio sample description box (ref 5/AtomicParsley 0.9.4 parsley.cpp)
 QuickTime.AudioSampleDesc = {
     PROCESS_PROC = false, -- predeclaration, see below for implementation
+    DATAMEMBER = { 16 },
     VARS = { ID_LABEL = 'ID/Index' },
     GROUPS = { [2] = 'Audio' },
     NOTES = [[
@@ -7822,6 +7824,12 @@ QuickTime.AudioSampleDesc = {
         -- https://github.com/yannickcr/brooser/blob/master/php/librairies/getid3/module.audio-video.quicktime.php
     },
   -- 14 - int16u DataReferenceIndex
+    [16] = {
+        Name = 'AudioSampleDescVersion',
+        Format = 'int16u',
+        Hidden = 1,
+        RawConv = function(self, val) self.AudioSampleDescVersion = val return nil end,
+    },
     [20] = { -- #PH
         Name = 'AudioVendorID',
         Condition = function(self) return self.AudioFormat ~= 'mp4s' end,
@@ -7830,9 +7838,39 @@ QuickTime.AudioSampleDesc = {
         PrintConv = vendorID,
         SeparateTable = 'VendorID',
     },
-    [24] = { Name = 'AudioChannels',        Format = 'int16u' },
-    [26] = { Name = 'AudioBitsPerSample',   Format = 'int16u' },
-    [32] = { Name = 'AudioSampleRate',      Format = 'fixed32u' },
+    -- (these 3 have fixed values of 3, 16 and 1 in a version 2 sound description)
+    [24] = {
+        Name = 'AudioChannels',
+        Condition = function(self) return num(self.AudioSampleDescVersion) ~= 2 end,
+        Format = 'int16u',
+    },
+    [26] = {
+        Name = 'AudioBitsPerSample',
+        Condition = function(self) return num(self.AudioSampleDescVersion) ~= 2 end,
+        Format = 'int16u',
+    },
+    [32] = {
+        Name = 'AudioSampleRate',
+        Condition = function(self) return num(self.AudioSampleDescVersion) ~= 2 end,
+        Format = 'fixed32u',
+    },
+    -- version 2 sound description (eg. lpcm audio in Nikon Z6III videos)
+    [40] = {
+        Name = 'AudioSampleRate',
+        Condition = function(self) return num(self.AudioSampleDescVersion) == 2 end,
+        Format = 'double',
+    },
+    [48] = {
+        Name = 'AudioChannels',
+        Condition = function(self) return num(self.AudioSampleDescVersion) == 2 end,
+        Format = 'int32u',
+    },
+    [56] = {
+        Name = 'AudioBitsPerSample',
+        Condition = function(self) return num(self.AudioSampleDescVersion) == 2 end,
+        Format = 'int32u',
+        RawConv = function(_self, val) return truthy(val) and val or nil end, -- (0 for compressed audio)
+    },
 --
 -- Observed offsets for child atoms of various AudioFormat types:
 --
@@ -10240,7 +10278,7 @@ function ProcessKeys(et, dirInfo, tagTablePtr)
         local tag = substr(dataPt, pos + 8, len - 8)
         tag = subst(tag, [[(?s)\0.*]], '') -- truncate at null
         local full = tag
-        if ns == 'mdta' then tag = subst(tag, [[^com\.(apple\.quicktime\.)?]], '') end -- remove apple quicktime domain
+        if ns == 'mdta' then tag = subst(tag, [[^com\.apple\.quicktime\.]], '') end -- remove apple quicktime domain
         if not truthy(tag) then tag = 'Tag_' .. ns end
         local short = tag
         local tagInfo
@@ -10291,6 +10329,7 @@ function ProcessKeys(et, dirInfo, tagTablePtr)
         elseif isMatch(tag, [[^[-\w. ]+$]]) or isMatch(tag, [[\w{4}]]) then
             -- create info for tags with reasonable id's
             local name = ucfirst(tag)
+            name = subst(name, [[^Com\.]], '')
             name = tr(name, '-0-9a-zA-Z_. ', '', 'dc')
             name = subst(name, [[[. ]+(.?)]], function(c1) return uc(c1) end, 'g')
             name = subst(name, [[_([a-z])]], function(c1) return '_' .. uc(c1) end, 'g')
@@ -10368,6 +10407,7 @@ function QuickTime.IdentifyTrailers(raf)
             len = (c2 == '\x04') and Get32u(buff, 34) or Get64u(buff, 30)
             SetByteOrder(oldOrder)
         end
+        if not truthy(len) then break end
         -- 0) trailer type, 1) trailer start, 2) trailer length, 3) pointer to next trailer
         trailer = { type_, raf:Tell() - len, len, nextTrail }
         nextTrail = trailer

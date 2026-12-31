@@ -70,11 +70,13 @@ Hasselblad.Main = {
             [50] = 'H5D',
             [53] = 'CFV-50c',
             [60] = 'H6D',
+            [61] = 'H6D-100cMS',
             [64] = 'X1D',
             [66] = 'X1D II 50C',
             [68] = 'CFV II 50C',
             [69] = 'X2D 100C',
             [70] = 'CFV 100C',
+            [71] = 'X2D II 100C', -- #github
         },
     },
     -- 0x0013 int32u[1 or 2]: often see values 1534,7168,8192
@@ -170,7 +172,7 @@ Hasselblad.FocusInfo = {
     WRITABLE = 1,
     FIRST_ENTRY = 0,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
-    [0] = {
+    [1] = {
         Name = 'FocusMode',
         PrintConv = {
             [0x02] = 'MF',

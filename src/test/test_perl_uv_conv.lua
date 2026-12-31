@@ -5,7 +5,7 @@
 --               abs/int/sqrt/... given a Perl UV: the facade's numeric
 --               builtins keep Perl's result where Lua's math library raises
 --               ("number expected, got UV"); RandomAccess Read with a UV
---               length
+--               length and Seek to a UV offset
 --
 -- Notes:        Every expectation below is the output of the real perl
 --               (v5.44.0, x86_64-linux) with the vendored Image::ExifTool:
@@ -15,7 +15,9 @@
 --               ARR (@val, and $val = $val[0]); the result printed with
 --               Perl's stringification and its kind from B's flags.
 --               File::RandomAccess's Read of 18446744073709551615 bytes from
---               a six-byte scalar returns 6 and the six bytes.
+--               a six-byte scalar returns 6 and the six bytes, and its Seek
+--               to that offset in a file fails (the port's Seek in a string
+--               fails as well).
 --------------------------------------------------------------------------------
 
 local TestLib = require('test.TestLib')
@@ -85,5 +87,17 @@ local ok, n, buff = pcall(raf.Read, raf, perl.num(U))
 is(true, ok, 'RandomAccess Read with a UV length does not raise')
 is(6, n, 'RandomAccess Read with a UV length returns the byte count, as in Perl')
 is('abcdef', buff, 'RandomAccess Read with a UV length reads the whole data, as in Perl')
+is(nil, raf:Seek(perl.num(U), 0), 'RandomAccess Seek to a UV offset in a string fails')
+
+-- RandomAccess Seek in a file: an offset from 2^63 on is negative for Perl's
+-- seek and fails, a fraction is dropped
+local fh = assert(io.open(TestLib.T_DIR .. '/images/EXE.elf', 'rb'))
+raf = RandomAccess:new(fh)
+ok, n = pcall(raf.Seek, raf, perl.num(U), 0)
+is(true, ok, 'RandomAccess Seek to a UV offset does not raise')
+is(nil, n, 'RandomAccess Seek to a UV offset fails, as in Perl')
+is(1, raf:Seek(4.75, 0), 'RandomAccess Seek to a fractional offset succeeds')
+is(4, raf:Tell(), 'RandomAccess Seek truncates the offset, as in Perl')
+fh:close()
 
 done()

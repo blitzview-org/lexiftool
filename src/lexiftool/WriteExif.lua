@@ -2707,7 +2707,8 @@ function WriteExif.WriteExif(et, dirInfo, tagTablePtr)
                         if buff == nil then buff = 'LOAD_PREVIEW' end
                     else
                         local dataName = dataTag or tagInfo.Name
-                        if perlTruthy(et:Error("Error reading " .. dataName .. " data in " .. name, inMakerNotes)) then return nil end
+                        local minor = perlTruthy(inMakerNotes) and inMakerNotes or (et.FILE_TYPE == 'JPEG' and dataName == 'OtherImageStart')
+                        if perlTruthy(et:Error("Error reading " .. dataName .. " data in " .. name, minor)) then return nil end
                         buff = ''
                     end
                     if tagInfo.Name == 'PreviewImageStart' then

@@ -364,7 +364,7 @@ function ExifTool.valueCondition(fn) ExifTool.valueConditions[fn] = true; return
 function ExifTool.startBase(fn)      ExifTool.startBases[fn]      = true; return fn end
 function ExifTool.valuePtrStart(fn)  ExifTool.valuePtrStarts[fn]  = true; return fn end
 
-local VERSION = '13.69'
+local VERSION = '13.72'
 local RELEASE = ''
 
 -- Package-level version constants (mirror of $Image::ExifTool::VERSION /
@@ -1121,7 +1121,6 @@ moduleName = {
     JP2         = 'Jpeg2000',
     JPEG        = '',
     JUMBF       = 'Jpeg2000',
-    JXL         = 'Jpeg2000',
     KVAR        = 'Kandao',
     LFP         = 'Lytro',
     LRI         = 0,
@@ -1373,8 +1372,8 @@ loadAllTables = {
     'Real.Audio', 'Real.Metafile', 'Red', 'RIFF', 'AIFF', 'ASF', 'TNEF', 'WTV', 'DICOM', 'Garmin.FIT',
     'FITS', 'XISF', 'MIE', 'JSON', 'HTML', 'XMP.SVG', 'Palm', 'Palm.MOBI', 'Palm.EXTH', 'Torrent', 'EXE',
     'EXE.PEVersion', 'EXE.PEString', 'EXE.DebugRSDS', 'EXE.DebugNB10', 'EXE.Misc',
-    'EXE.MachO', 'EXE.PEF', 'EXE.ELF', 'EXE.AR', 'EXE.CHM', 'LNK', 'LNK.INI', 'PCAP', 'Font', 'VCard',
-    'Text', 'VCard.VCalendar', 'VCard.VNote', 'RSRC', 'Rawzor', 'ZIP', 'ZIP.GZIP', 'ZIP.RAR',
+    'EXE.MachO', 'EXE.PEF', 'EXE.ELF', 'EXE.UAPI8', 'EXE.AR', 'EXE.CHM', 'LNK', 'LNK.INI', 'PCAP',
+    'Font', 'VCard', 'Text', 'VCard.VCalendar', 'VCard.VNote', 'RSRC', 'Rawzor', 'ZIP', 'ZIP.GZIP', 'ZIP.RAR',
     'ZIP.RAR5', 'RTF', 'OOXML', 'iWork', 'ISO', 'FLIR.AFF', 'FLIR.FPF', 'MacOS', 'MacOS.MDItem',
     'FlashPix.DocTable',
 }
@@ -1488,6 +1487,7 @@ availableOptions = {
     { 'Sort',             'Input','order to sort found tags (Input, File, Tag, Descr, Group#)' },
     { 'Sort2',            'File', 'secondary sort order for tags in a group (File, Tag, Descr)' },
     { 'StrictDate',       nil,    'flag to return undef for invalid date conversions' },
+    { 'StrictWrite',      nil,    'set to issue an error for "[error]" warnings' },
     { 'StrictXMP',        1,  'flag to avoid editing XMP in non-standard locations' },
     { 'Struct',           nil,    'return structures as hash references' },
     { 'StructFormat',     nil,    'format for structure serialization when reading/writing' },
@@ -2375,7 +2375,7 @@ ExifTool.Extra = {
             formats, but does not include ThumbnailImage or PreviewImage.  Includes
             video and audio data for MOV/MP4.  The L<XMP-et:OriginalImageHash and
             XMP-et:OriginalImageHashType tags|XMP.html#ExifTool> provide a way to store
-            the this hash value and the hash type in the file.
+            the this hash value and the hash type in the file
         ]],
     },
     Geolocate = {
@@ -6974,8 +6974,10 @@ end
 -- Returns: true if error tag was added, otherwise warning was added
 function ExifTool:Error(msg, ignorable)
     msg = perl.str(msg)
-    if self.DemoteErrors then
-        if perlTruthy(self:Warn('[error] ' .. msg)) then self.DemoteErrors = self.DemoteErrors + 1 end
+    if self.DemoteErrors and not perlTruthy(self.OPTIONS.StrictWrite) then
+        self:Warn('[error] ' .. msg)
+        self.DemoteErrors = self.DemoteErrors + 1
+        self.ErrorWasDemoted = 1
         return 1
     elseif ignorable and perlTruthy(ignorable) then
         if perlTruthy(self.OPTIONS.IgnoreMinorErrors) then
@@ -8021,6 +8023,8 @@ function ExifTool.MakeDescription(tag, tagID)
     local desc = ucfirst(tag)
     -- translate underlines to spaces
     desc = desc:gsub('_', ' ')
+    -- capitalize first words
+    desc = desc:gsub(' ([a-z])', function(c) return ' ' .. uc(c) end)
     -- remove hex TagID from name (to avoid inserting spaces in the number)
     if not tagID then
         desc = desc:gsub(' (0x[%da-f]+)$', function(m)
@@ -9521,9 +9525,8 @@ function ExifTool:ProcessJPEG(dirInfo, optionalTagTable)
                     end
                 end
                 -- ignore any extra junk between segments in the Xiaomi mess
-                -- (an undefined $marker is == 0 in Perl)
                 if skipped ~= 0 and dirInfo.XiaomiMess and (nextMarker == 0 or
-                    nextMarker == -1 or (marker or 0) == 0)
+                    nextMarker == -1 or marker ~= nil and marker == 0)
                 then
                     skipped = 0
                 end
@@ -10866,7 +10869,9 @@ function ExifTool:DoProcessTIFF(dirInfo, tagTablePtr)
         else
             self.EXIF_DATA = nil -- create from scratch;
         end
-        if perlTruthy(self.OPTIONS.Verbose) and perl.length(self.INDENT) > 2 then self:VerboseDir('TIFF') end
+        if perlTruthy(self.OPTIONS.Verbose) and perl.length(self.INDENT) > 2 and not outfile then
+            self:VerboseDir('TIFF')
+        end
     elseif outfile then
         self.EXIF_DATA = nil  -- create from scratch
     else
@@ -11891,7 +11896,7 @@ end
 --------------------------------------------------------------------------------
 -- Add tag to hash of extracted information
 -- Inputs: 0) ExifTool object reference
---         1) reference to tagInfo hash or tag name
+--         1) reference to tagInfo hash or tag name for Extra tag
 --         2) data value (or reference to require hash if Composite)
 --         3) optional family 0 group, 4) optional family 1 group
 -- Returns: tag key or undef if no value

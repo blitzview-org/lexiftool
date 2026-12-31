@@ -125,6 +125,12 @@ function perl.isUV(v)
     return getmetatable(v) == UV
 end
 
+-- The signed 64-bit integer (IV) a Perl builtin with an integer argument
+-- (seek) takes for a number: a value from 2^63 on wraps to a negative one.
+function perl.iv(n)
+    return toIV(perl.num(n)) or 0       -- (0 for NaN)
+end
+
 local INT_MIN = math.mininteger
 local TWO53 = 0x20000000000000
 local ult = math.ult
@@ -175,7 +181,7 @@ end
 -- The digits of a base-2/8/16 number at the start of s from position i, as
 -- Perl's hex() and oct() scan them: a valid digit is taken, an underscore
 -- skipped when a valid digit follows it, and anything else ends the number.
--- Returns the digits without underscores.
+-- Returns the digits without underscores and the position where they end.
 local RADIX_DIGITS = { [2] = '^[01]+', [8] = '^[0-7]+', [16] = '^[0-9A-Fa-f]+' }
 local function scanRadixDigits(s, i, base)
     local pat, buf = RADIX_DIGITS[base], {}
@@ -187,7 +193,7 @@ local function scanRadixDigits(s, i, base)
         elseif ssub(s, i, i) == '_' and smatch(s, pat, i + 1) then
             i = i + 1
         else
-            return table.concat(buf)
+            return table.concat(buf), i
         end
     end
 end
@@ -972,10 +978,33 @@ function perl.atan2(y, x) return matan(fnum(y, 'atan2'), fnum(x, 'atan2')) end
 -- or "x", an underscore between digits ignored, conversion stopping at the
 -- first non-hex character; '' and undef are 0.  The value is an integer up
 -- to 0xFFFFFFFFFFFFFFFF (a UV from 2^63 on), a double beyond (radixValue).
+-- Perl's warnings come with it (a conversion that warns is rejected when
+-- writing): about the character that ended the number -- none for a NUL, and
+-- in octal for an 8 or 9 only -- and about a value of more than 32 bits.
+local RADIX_NAME = { [2] = 'binary', [8] = 'octal', [16] = 'hexadecimal' }
+local RADIX_32BIT = { [2] = 'Binary number > 0b11111111111111111111111111111111',
+                      [8] = 'Octal number > 037777777777',
+                      [16] = 'Hexadecimal number > 0xffffffff' }
+local function radixNumber(s, i, base)
+    local digits, e = scanRadixDigits(s, i, base)
+    local c = ssub(s, e, e)
+    if c ~= '' and c ~= '\0' and (base ~= 8 or c == '8' or c == '9') then
+        perl.warn('Illegal ' .. RADIX_NAME[base] .. " digit '" .. c .. "' ignored")
+    end
+    local val = radixValue(digits, base)
+    if mtype(val) == 'float' then
+        perl.warn('Integer overflow in ' .. RADIX_NAME[base] .. ' number')
+    end
+    if mtype(val) ~= 'integer' or val > 0xffffffff then
+        perl.warn(RADIX_32BIT[base] .. ' non-portable')
+    end
+    return val
+end
 function perl.hex(s)
     s = perlStr(s)
-    local i = smatch(s, '^0?[xX]()') or 1
-    return radixValue(scanRadixDigits(s, i, 16), 16)
+    -- (a prefix with nothing behind it is none: "0x" is 0 and an illegal 'x')
+    local i = smatch(s, '^0?[xX]().') or 1
+    return radixNumber(s, i, 16)
 end
 
 -- Perl oct(): interprets a string as octal (with an optional leading "0o"/
@@ -988,7 +1017,7 @@ function perl.oct(s)
     local c = asciiLower(smatch(s, '^0?([xXbBoO]?)', i))
     local base = c == 'x' and 16 or c == 'b' and 2 or 8
     if c ~= '' then i = smatch(s, '^0?[xXbBoO]()', i) end
-    return radixValue(scanRadixDigits(s, i, base), base)
+    return radixNumber(s, i, base)
 end
 
 -- The internals the later parts of the facade bind.  warnAt and warnTrap

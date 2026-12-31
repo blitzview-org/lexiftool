@@ -1,6 +1,6 @@
 # Differences from exiftool
 
-lexiftool runs the same command lines as `exiftool` 13.69 and gives the same
+lexiftool runs the same command lines as `exiftool` 13.72 and gives the same
 output (checked byte for byte against the Perl original, over its test
 images and a corpus of camera sample images). Where it cannot, because the
 original runs Perl code that the user supplies, it says so instead of
@@ -157,7 +157,7 @@ and the remaining limits are in [configuration.md](configuration.md).
 
 ## `-ver -v`
 
-- `-ver` prints `13.69`, as exiftool.
+- `-ver` prints `13.72`, as exiftool.
 - `-ver -v` prints `Perl version` as the Lua version, adds a line
   `lexiftool port IDENTITY, Lua X.Y.Z, bytecode yes|no` (IDENTITY a
   `git describe` of the form `vTAG-N-gHASH`, baked in by the build; for
@@ -246,6 +246,52 @@ features are always on -- its output is that of an exiftool with all
 optional modules installed. The one a user notices most: on Linux,
 `FileCreateDate` (`File Creation Date/Time`, the file's birth time from
 `statx`) is always extracted, where exiftool needs `File::StatX` for it.
+
+## JPEG XL files with JPEG reconstruction data
+
+A JPEG XL file made from a JPEG without loss usually has a `jbrd` box, the
+data to rebuild that JPEG. exiftool edits the metadata of such a file so that
+the JPEG can still be rebuilt, and lexiftool does the same. exiftool loses
+metadata in some of these cases, or damages the file, without an error;
+lexiftool either writes them correctly or reports an error and leaves the
+file unchanged:
+
+- **Nothing to change**: if the edit changes none of the metadata, but the
+  file is written anyway (to another file with `-o`, or because of another
+  change), exiftool copies the `jbrd`, EXIF and XMP boxes with the length and
+  the type in the wrong order. The result has no readable metadata any more.
+  lexiftool copies the boxes as they are.
+- **EXIF or XMP that can't be stored**: a box just too large for the segment
+  of the JPEG (`Exif too large`, `XMP too large`), or with invalid EXIF
+  (`Short Exif data`, `Bad Exif header`) is a warning in exiftool, which then
+  writes the file without it. In lexiftool it is an error when writing. The
+  file can still be edited together with `-JPEGReconstructionData=`, which
+  removes the size limit, or by deleting the EXIF or XMP.
+- **More than one** EXIF, XMP or `jbrd` box before the image: exiftool keeps
+  the last one. lexiftool reports `Multiple ... boxes before main image`,
+  unless the metadata is deleted anyway.
+- **An empty Brotli box** for EXIF makes exiftool ignore the XMP box after it
+  (when reading, too). lexiftool goes on with the XMP.
+- **`-all=` with exceptions**, such as `-all= --EXIF:all`: exiftool deletes
+  the excluded groups as well. lexiftool keeps them, as both do for a JPEG or
+  another JPEG XL file. The same goes for the Adobe segment, which `-all=`
+  keeps in a JPEG because the colors depend on it: without it, the rebuilt
+  JPEG may show wrong colors.
+- **`-JPEGReconstructionData=` with new EXIF or XMP** for a file that has
+  none, or together with `-all=`: exiftool doesn't write the new
+  metadata, lexiftool does.
+- **`-JPEGReconstructionData=` with extended XMP** in the `jbrd` box:
+  exiftool appends its parts in file order without merging them, fails with
+  an XMP format error if they are not in sequence, and rewrites the XMP of
+  the next files of the same command as well. lexiftool puts the parts in
+  order and merges them into the XMP box; if some are missing, it reports
+  `Incomplete extended XMP`.
+- **`-JPEGReconstructionData=` with other EXIF or XMP segments** in the
+  `jbrd` box that belong to none of the boxes: exiftool drops them.
+  lexiftool reports `Can't preserve additional ... segment`.
+
+In both programs, `-JPEGReconstructionData=` also removes what only the JPEG
+can hold: comments, IPTC and the other APP segments.
 
 ## Windows file names and times
 
@@ -465,6 +511,25 @@ upstream line recognizable and names the bug in a comment.
   the resources and again after it, so exiftool counts the one warning
   twice (`Bad resource type [x2]`). lexiftool warns it once; the `-v`
   output, which shows a repeated warning only once, is the same.
+- **PE files of reproducible builds** (`EXE.pm`, `PDBModifyDate`): in a
+  Windows executable with a REPRO debug entry the time stamps are hash
+  values, which are shown in hex. The hex variant of `PDBModifyDate` lacks
+  the data format that the date variant has, so exiftool prints only the
+  first byte of the four (`0x000000c4` where `TimeStamp` is `0xf1e2d3c4`).
+  lexiftool prints the whole value.
+- **Recording info of Z6III videos** (`Nikon.pm`, `%RecordingInfoZ6III`):
+  the encrypted shot information is decrypted only as far as its tables
+  reach, and exiftool takes the index of the last tag for its byte offset.
+  The entries of this table are 4 bytes each, so only the first 46 bytes are
+  decrypted and `CardWriteSpeedMax`, `CardWriteSpeedMin`,
+  `CardWriteSpeedAverage` and the unknown tags behind them show arbitrary
+  values (with `-v`, `-u -u` or `-htmlDump` everything is decrypted and they
+  are correct). lexiftool decrypts the whole table.
+- **Portrait impression values out of range** (`Nikon.pm`,
+  `PortraitImpressionHue` and `PortraitImpressionBrightness`): exiftool does
+  not check a new value of these two tags and stores it modulo 256, so
+  `-PortraitImpressionHue=99` writes -29. lexiftool rejects a value that does
+  not fit ("Value above int8u maximum"), as both do for the other tags.
 - **Tag table build, IMAPB warning** (`BuildTagLookup.pm`): the warning for
   an IMAPB tag missing `Min`/`Max` reads `"... - $short name"`, missing the
   `$` that the identical warning just above it (`Min must be less than

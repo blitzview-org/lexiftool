@@ -220,7 +220,8 @@ function PLIST.FoundTag(et, tagTablePtr, props, val, _attrs)
     if #keys == 0 then return 0 end -- can't store value if no associated key
 
     local tag = table.concat(keys, '/') -- generate tag ID from 'key' values
-    local tagInfo = tagTablePtr[tag]
+    local tagInfo
+    if not ExifTool.specialTags[tag] then tagInfo = tagTablePtr[tag] end
     if not tagInfo then
         if perlTruthy(verbose) then et:VPrint(0, et.INDENT, '[adding ' .. tag .. ']\n') end
         -- generate tag name from ID
@@ -294,6 +295,11 @@ function ExtractObject(et, plistInfo, parent)
     local buff, val
     local n     -- (byte count of each raf:Read -- Perl's Read returns it and fills the buffer)
 
+    plistInfo.NumObjects = (plistInfo.NumObjects or 0) + 1
+    if plistInfo.NumObjects > 1000000 then
+        et:Warn('Too many objects in PLIST')
+        return nil
+    end
     n, buff = raf:Read(1); if n ~= 1 then return nil end
     local type_ = ord(buff) >> 4
     local size = ord(buff) & 0x0f
@@ -342,23 +348,28 @@ function ExtractObject(et, plistInfo, parent)
             n, buff = raf:Read(size); if n ~= size then return nil end
             val = et:Decode(buff, 'UTF16') -- (might as well support surrogates too)
         elseif type_ == 10 or type_ == 12 or type_ == 13 then -- array, set or dict
+            -- (port: `local $$plistInfo{Depth}` -- restored at every way out)
+            local depth = plistInfo.Depth
+            plistInfo.Depth = (depth or 0) + 1
+            if plistInfo.Depth > 100 then et:Warn('Deep recursion in PLIST'); plistInfo.Depth = depth; return nil end
             -- the remaining types store a list of references
             local refSize = plistInfo.RefSize
             local refProc = plistInfo.RefProc
             local num = type_ == 13 and size * 2 or size
             local len = num * refSize
-            n, buff = raf:Read(len); if n ~= len then return nil end
+            n, buff = raf:Read(len); if n ~= len then plistInfo.Depth = depth; return nil end
             local table_ = plistInfo.Table
             local refs, array = {}, {}
             for i = 0, num - 1 do
                 local ref = refProc(buff, i * refSize)
-                if ref >= #table_ then return 0 end
+                if ref >= #table_ then plistInfo.Depth = depth; return 0 end
                 push(refs, ref)
             end
             if type_ == 13 then -- dict
                 -- prevent infinite recursion
                 if parent ~= nil and length(parent) > 1000 then
                     et:Warn('Possible deep recursion while parsing PLIST')
+                    plistInfo.Depth = depth
                     return nil
                 end
                 local tagTablePtr = plistInfo.TagTablePtr
@@ -367,11 +378,11 @@ function ExtractObject(et, plistInfo, parent)
                 isDictResult[val] = true
                 for i = 0, size - 1 do
                     -- get the entry key
-                    if not raf:Seek(at(table_, at(refs, i)), 0) then return nil end
+                    if not raf:Seek(at(table_, at(refs, i)), 0) then plistInfo.Depth = depth; return nil end
                     local key = ExtractObject(et, plistInfo)
                     if not (key ~= nil and perlTruthy(length(key))) then goto next end -- silently ignore bad dict entries
                     -- get the entry value
-                    if not raf:Seek(at(table_, at(refs, i+size)), 0) then return nil end
+                    if not raf:Seek(at(table_, at(refs, i+size)), 0) then plistInfo.Depth = depth; return nil end
                     do
                         -- generate an ID for this tag
                         local tag = parent ~= nil and parent .. "/" .. perlStr(key) or perlStr(key)
@@ -415,7 +426,7 @@ function ExtractObject(et, plistInfo, parent)
             else
                 -- extract the referenced objects
                 for _, ref in ipairs(refs) do
-                    if not raf:Seek(at(table_, ref), 0) then return nil end   -- seek to this object
+                    if not raf:Seek(at(table_, ref), 0) then plistInfo.Depth = depth; return nil end   -- seek to this object
                     val = ExtractObject(et, plistInfo, parent)
                     if not (val ~= nil and not isDictResult[val]) then goto next end
                     push(array, val)
@@ -423,6 +434,7 @@ function ExtractObject(et, plistInfo, parent)
                 end
                 val = array
             end
+            plistInfo.Depth = depth
         end
     end
     return val
@@ -480,6 +492,7 @@ function PLIST.ProcessBinaryPLIST(et, dirInfo, tagTablePtr)
         RefProc = refProc,
         Table = table_,
         TagTablePtr = tagTablePtr,
+        NumObjects = 0,
     }
     -- position file pointer at the top object, and extract it
     if not raf:Seek(table_[topObj + 1], 0) then return 0 end

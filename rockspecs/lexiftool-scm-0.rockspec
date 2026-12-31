@@ -170,6 +170,7 @@ build = {
     ["lexiftool.JPEGDigest"]             = "src/lexiftool/JPEGDigest.lua",
     ["lexiftool.JSON"]                   = "src/lexiftool/JSON.lua",
     ["lexiftool.JVC"]                    = "src/lexiftool/JVC.lua",
+    ["lexiftool.JXL"]                    = "src/lexiftool/JXL.lua",
     ["lexiftool.Jpeg2000"]               = "src/lexiftool/Jpeg2000.lua",
     ["lexiftool.Kandao"]                 = "src/lexiftool/Kandao.lua",
     ["lexiftool.Kodak"]                  = "src/lexiftool/Kodak.lua",

@@ -586,6 +586,8 @@ function _7Z.ReadFilesInfo(et, raf)
     local buff, _
 
     local numfiles = _7Z.ReadUInt64(raf)
+    et:VPrint(0, "Number of files: " .. numfiles .. "\n")
+    if numfiles > 100000 then et:Warn('Too many files in archive'); return end
     local out_files = {}
     for _i = 1, numfiles do -- luacheck: ignore _i
         local new_file = {}
@@ -593,7 +595,6 @@ function _7Z.ReadFilesInfo(et, raf)
         out_files[#out_files + 1] = new_file
     end
     local numemptystreams = 0 -- luacheck: ignore numemptystreams
-    et:VPrint(0, "Number of files: " .. numfiles .. "\n")
     while true do
         _, buff = raf:Read(1)
         local prop = ord(buff)
@@ -695,7 +696,7 @@ function _7Z.DisplayFiles(et, files)
    local docNum = 0
    local tagTablePtr = ExifTool.GetTagTable('lexiftool.ZIP.RAR5')
 
-   for _, currentfile in ipairs(files) do
+   for _, currentfile in ipairs(files or {}) do  -- (undef after 'Too many files': foreach over an empty list)
        docNum = docNum + 1
        et.DOC_NUM = docNum
        et:HandleTag(tagTablePtr, 'ModifyDate', currentfile["lastwritetime"])

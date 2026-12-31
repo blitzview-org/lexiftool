@@ -52,6 +52,8 @@
 --                 upstream's `<$fp>`); since Lua's file:read has no `$/`,
 --                 any other handle reads CHUNK_SIZE blocks and seeks back
 --                 past the separator.
+--               - Seek takes its offset as a signed integer in both modes (as
+--                 Perl's seek does for a file): one from 2^63 on fails.
 --               - Port helpers without an upstream sub (after Close):
 --                 Length, ReadFile, IsPlainFile.
 --               - Perl's read() is the port helper read(), which reads an
@@ -188,7 +190,9 @@ end
 local WHENCE = { [0] = 'set', [1] = 'cur', [2] = 'end' }
 function RandomAccess:Seek(num, whence)
     if whence == nil then whence = 0 end
-    if type(num) ~= 'number' then num = perl.num(num) end  -- (Perl numifies an undef offset as 0)
+    -- (Perl numifies an undef offset as 0, and its seek takes the offset as a
+    --  signed integer: one from 2^63 on is negative and fails)
+    if math.type(num) ~= 'integer' then num = perl.iv(num) end
     local rtnVal
     if self.TESTED < 0 then
         local newPos

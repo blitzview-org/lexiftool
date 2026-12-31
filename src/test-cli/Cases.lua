@@ -85,12 +85,15 @@ local GIF_WRITE_IMAGES = {
 }
 
 -- the Jpeg2000 fixtures: box walker branches, uuid boxes, Brotli boxes, a C2PA
--- JUMBF file, JXL codestreams (split into jxlp boxes, bare) with an Orientation
+-- JUMBF file, JXL codestreams (split into jxlp boxes, bare) with an Orientation,
+-- brob boxes of uncompressed Brotli data, JPEG reconstruction data
 local J2K_IMAGES = {
     'lex_Jpeg2000_ToEOF.jp2', 'lex_Jpeg2000_UUID.jp2', 'lex_Jpeg2000_Truncated.jp2',
     'lex_Jpeg2000_Fragmented.jpx', 'lex_Jpeg2000_Codestream.jp2', 'lex_Jpeg2000_JUMBF.c2pa',
     'lex_Jpeg2000_BrotliCase.jxl', 'lex_Jpeg2000_BrotliBad.jxl', 'lex_Jpeg2000_Plain.jxl',
     'lex_Jpeg2000_JXLOrient.jxl', 'lex_Jpeg2000_JXLCodestream.jxl',
+    'lex_JXL_BrotliStored.jxl', 'lex_JXL_BrotliCut.jxl',
+    'JXL3.jxl', 'JXL4.jxl', 'lex_JXL_JbrdExtended.jxl',
 }
 -- the Jpeg2000 fixtures of the write variants (the C2PA file is not writable)
 local J2K_WRITE_IMAGES = {
@@ -98,6 +101,14 @@ local J2K_WRITE_IMAGES = {
     'lex_Jpeg2000_Fragmented.jpx', 'lex_Jpeg2000_Codestream.jp2',
     'lex_Jpeg2000_BrotliCase.jxl', 'lex_Jpeg2000_BrotliBad.jxl', 'lex_Jpeg2000_Plain.jxl',
     'lex_Jpeg2000_JXLOrient.jxl', 'lex_Jpeg2000_JXLCodestream.jxl',
+    'lex_JXL_BrotliStored.jxl', 'lex_JXL_BrotliCut.jxl',
+    'JXL3.jxl', 'JXL4.jxl', 'lex_JXL_JbrdExtended.jxl',
+}
+-- JXL files with JPEG reconstruction data ('jbrd' box): plain and Brotli boxes
+-- of EXIF and XMP before the main image, no XMP, metadata in every kind of
+-- segment (EXIF and XMP in several ones)
+local JBRD_IMAGES = {
+    'JXL3.jxl', 'JXL4.jxl', 'lex_Jpeg2000_JXLOrient.jxl', 'lex_JXL_JbrdExtended.jxl',
 }
 -- the R3D images of the red-* variants: the Red directory where the header
 -- says, a large one, and one found by searching for its first tag
@@ -120,7 +131,7 @@ local SAMSUNG_IMAGES = {
     'lex_Samsung_Gallery.jpg', 'lex_Samsung_INFO.mov',
 }
 
--- the Canon CameraInfo, Canon VignettingCorr, Nikon ShotInfo/NEFInfo, Leica
+-- the Canon CameraInfo, Canon VignettingCorr, Nikon ShotInfo/NEFInfo/NCTG, Leica
 -- AFConfiguration and PanasonicRaw CameraIFD fixtures of the canon-nikon-*
 -- variants
 local CANON_NIKON_IMAGES = {
@@ -128,13 +139,22 @@ local CANON_NIKON_IMAGES = {
     'lex_Canon_AFTrackingR10.jpg', 'lex_Canon_FirmInfo5DmkIII.jpg', 'lex_Canon_FirmInfoUnknown.jpg',
     'lex_Canon_VignettingCorrWrapped.jpg', 'lex_Canon_VignettingCorrR6EF.jpg',
     'lex_Nikon_ShotInfoZ6III.jpg', 'lex_Nikon_NEFInfo.jpg', 'lex_Leica_AFConfiguration.jpg',
-    'lex_PanasonicRaw_FocusDistance.rw2',
+    'lex_PanasonicRaw_FocusDistance.rw2', 'lex_Nikon_Z6IIIRecording.jpg', 'lex_Nikon_Z6IIIMenu.jpg',
+    'lex_Nikon_Info1.jpg', 'lex_Nikon_Info2.jpg', 'lex_Nikon_NCTG1.mov', 'lex_Nikon_NCTG2.mov',
 }
 
 -- the QuickTime fixtures of the qt-new-* variants
 local QT_NEW_IMAGES = {
     'lex_QuickTime_StereoXiaomi.heic', 'lex_QuickTime_VideoExt.mp4', 'lex_QuickTime_LigoGPS116.mp4',
-    'lex_QuickTime_InstX6.mp4',
+    'lex_QuickTime_InstX6.mp4', 'lex_QuickTime_SoundV2.mov', 'lex_QuickTime_AndroidKeys.mp4',
+    'lex_QuickTime_ZeroTrailer.mp4',
+}
+
+-- the EXE fixtures of the exe-* variants: UAPI.8 package notes in ELF and PE
+-- files, ELF files cut off, PE debug information with and without REPRO entry
+local EXE_IMAGES = {
+    'lex_EXE_Package.elf', 'lex_EXE_Package32.elf', 'lex_EXE_CutSections.elf', 'lex_EXE_CutHeader.elf',
+    'lex_EXE_PkgNote.exe', 'lex_EXE_Repro.exe',
 }
 
 -- the mif3 'mini' images of the mini-* and w-mini-* variants: plain,
@@ -510,7 +530,7 @@ Cases.READ = {
     -- JXL codestream: ImageWidth/ImageHeight/Orientation in the JXL group,
     -- raw values
     { label = 'jxl-n',          args = '-a -n -G1 -s @@',
-      images = { 'JXL2.jxl', 'lex_Jpeg2000_JXLOrient.jxl', 'lex_Jpeg2000_JXLCodestream.jxl' } },
+      images = { 'JXL2.jxl', 'JXL3.jxl', 'lex_Jpeg2000_JXLOrient.jxl', 'lex_Jpeg2000_JXLCodestream.jxl' } },
     -- Redcode R3D: the Red directory tags with their conversions, the
     -- directory sanity check and search, the raw values
     { label = 'red-v3',         args = '-v3 @@',                     images = RED_IMAGES },
@@ -519,6 +539,21 @@ Cases.READ = {
     -- APP12 Ducky block running past the end of the segment
     { label = 'ducky-v3',       args = '-v3 @@',
       images = { 'lex_APP12_BadDucky.jpg' } },
+    -- limits against damaged input: a 7z file count, a Rawzor original size
+    -- and section offset, a Real metadata size, an LNK extension length, a
+    -- negative Microsoft Xtra value length; a PLIST object count is covered
+    -- by src/test/test_plist.lua
+    { label = 'limits-v3',      args = '-v3 @@',
+      images = { 'lex_7Z_TooManyFiles.7z', 'lex_Rawzor_TooLarge.rwz',
+                 'lex_Rawzor_BadSection.rwz', 'lex_Real_ZeroSize.rm',
+                 'lex_LNK_ShortBeef.lnk', 'lex_Microsoft_XtraShort.mp4' } },
+    -- UAPI.8 package notes, damaged ELF files, PE time stamps with a REPRO entry
+    { label = 'exe-v3',         args = '-v3 @@',                 images = EXE_IMAGES },
+    { label = 'exe-j',          args = '-j -G1 -struct @@',      images = EXE_IMAGES },
+    { label = 'exe-n',          args = '-a -G1 -s -n @@',        images = EXE_IMAGES },
+    -- garbage in the group names of exiftool's own XMP namespaces, and
+    -- namespace prefixes which are names of the internal table variables
+    { label = 'xmp-badgroups',  args = '-a -u -G0:1 -s @@', images = { 'lex_XMP_BadGroups.xmp' } },
     -- JVC text maker notes with tags the table does not know
     { label = 'jvc-text-u',     args = '-v3 -a -u -G1 -U @@',
       images = { 'lex_JVC_TextUnknown.jpg', 'JVC.jpg' } },
@@ -646,7 +681,7 @@ Cases.READ = {
     { label = 'override-sigma-v3', args = '-v3 @@',
       images = { 'lex_Exif_NRWFromNEF.nef', 'lex_MakerNotes_SigmaVerNL.jpg' } },
     { label = 'canon-nikon-uu', args = '-a -u -u -G1 -s @@',
-      images = { 'lex_Nikon_ShotInfoZ6III.jpg' } },
+      images = { 'lex_Nikon_ShotInfoZ6III.jpg', 'lex_Nikon_Z6IIIRecording.jpg', 'lex_Nikon_Z6IIIMenu.jpg' } },
     -- DJI protobuf timed metadata: tags re-used for similar protocols, GPS
     -- conditions, protobuf-only formats, numbered sub-tables, truncation
     { label = 'dji-ee',         args = '-ee -a -u -G3:1 @@',     images = { 'lex_DJI_Protobuf.mp4' } },
@@ -663,7 +698,9 @@ Cases.READ = {
     { label = 'xmp-exifex-x',   args = '-X @@',                  images = { 'lex_XMP_ExifEX31.xmp' } },
     -- QuickTime: stereo groups and video extended usage, mif3 file type,
     -- Xiaomi EXIF item, skip-atom variants, new Keys/ItemList tags, the
-    -- sample-count limit, LIGOGPSINFO at offset 116, Insta360 X6 trailer
+    -- sample-count limit, LIGOGPSINFO at offset 116, Insta360 X6 trailer,
+    -- version 2 sound descriptions, Keys in and outside of
+    -- com.apple.quicktime, a trailer signature with a length of 0
     { label = 'qt-new',         args = '-ee -a -u -G1 @@',       images = QT_NEW_IMAGES },
     { label = 'qt-new-v3',      args = '-ee -v3 @@',             images = QT_NEW_IMAGES },
     { label = 'qt-new-j',       args = '-ee -j -G1 -n @@',       images = QT_NEW_IMAGES },
@@ -1061,27 +1098,44 @@ Cases.WRITE = {
     { label = 'w-j2k-colr-m7',  args = '-v3 -ColorSpecMethod#=7 @@', images = { 'Jpeg2000.jp2' } },
     { label = 'w-j2k-xml',      args = [[-v3 '-XML=<x/>' '-XML=<y/>' @@]], images = { 'Jpeg2000.jp2' } },
     { label = 'w-jxl-compress', args = '-v3 -api Compress=1 -Artist=LexiTest -XMP:Subject=x @@',
-      images = { 'lex_Jpeg2000_Plain.jxl', 'lex_Jpeg2000_BrotliCase.jxl', 'JXL2.jxl' } },
+      images = { 'lex_Jpeg2000_Plain.jxl', 'lex_Jpeg2000_BrotliCase.jxl', 'JXL2.jxl',
+                 'lex_JXL_BrotliStored.jxl' } },
     { label = 'w-jxl-uncompress', args = '-v3 -api Compress=0 -XMP:Subject=x @@',
-      images = { 'lex_Jpeg2000_Plain.jxl', 'lex_Jpeg2000_BrotliCase.jxl', 'JXL2.jxl' } },
+      images = { 'lex_Jpeg2000_Plain.jxl', 'lex_Jpeg2000_BrotliCase.jxl', 'JXL2.jxl',
+                 'lex_JXL_BrotliStored.jxl' } },
     { label = 'w-jxl-wrap-compress', args = '-m -v3 -api Compress=1 -Artist=LexiTest -XMP:Subject=x @@',
       images = { 'JXL.jxl' } },
     { label = 'w-jxl-wrap-orient', args = '-m -v3 -Artist=LexiTest @@',
       images = { 'lex_Jpeg2000_JXLCodestream.jxl' } },
-    -- JXL with a jbrd box (JPEG reconstruction data) before a jxlp box:
-    -- editing the Exif box is a minor error (byte-for-byte JPEG recovery
-    -- would break), with -m the jbrd box is deleted instead; a new XMP box
-    -- and an edit that changes nothing leave the recovery intact
-    { label = 'w-jxl-jbrd',     args = '-v3 -Artist=LexiTest @@',
-      images = { 'lex_Jpeg2000_JXLOrient.jxl' } },
-    { label = 'w-jxl-jbrd-m',   args = '-m -v3 -Artist=LexiTest @@',
-      images = { 'lex_Jpeg2000_JXLOrient.jxl' } },
-    { label = 'w-jxl-jbrd-keep', args = '-v3 -XMP:Subject=x @@',
-      images = { 'lex_Jpeg2000_JXLOrient.jxl' } },
-    { label = 'w-jxl-jbrd-keep-m', args = '-m -v3 -XMP:Subject=x @@',
-      images = { 'lex_Jpeg2000_JXLOrient.jxl' } },
-    { label = 'w-jxl-jbrd-noop', args = '-Artist= @@',
-      images = { 'lex_Jpeg2000_JXLOrient.jxl' } },
+    -- JXL with a jbrd box (JPEG reconstruction data), whose metadata is edited
+    -- as that of the JPEG it rebuilds: every kind of segment created, edited
+    -- and deleted, Brotli boxes on and off
+    { label = 'w-jxl-jbrd',     args = '-Artist=LexiTest -XMP:Subject=x -IPTC:Keywords=y -Comment=LexiTest ' ..
+                                       '-JFIF:XResolution=99 "-ICC_Profile<=%AUX%/ICC_Profile.icc" @@',
+      images = JBRD_IMAGES },
+    { label = 'w-jxl-jbrd-c1',  args = '-v3 -api Compress=1 -Artist=LexiTest -XMP:Subject=x @@', images = JBRD_IMAGES },
+    { label = 'w-jxl-jbrd-c0',  args = '-v3 -api Compress=0 -Artist=LexiTest -XMP:Subject=x @@', images = JBRD_IMAGES },
+    { label = 'w-jxl-jbrd-exif-del', args = '-v3 -EXIF:all= @@', images = JBRD_IMAGES },
+    { label = 'w-jxl-jbrd-xmp-del', args = '-v3 -XMP:all= @@',
+      images = { 'JXL3.jxl', 'JXL4.jxl', 'lex_JXL_JbrdExtended.jxl' } },
+    { label = 'w-jxl-jbrd-replace', args = '-all= -Artist=LexiTest -XMP:Subject=x -IPTC:Keywords=y -Comment=LexiTest @@',
+      images = JBRD_IMAGES },
+    -- the jbrd box deleted: the EXIF and XMP of its segments go into boxes;
+    -- alone (the extended XMP: d-jxl-jbrd-next), with an edit, together with
+    -- -all= in both orders; new XMP for a file without it (XMPToolkit makes the
+    -- written files independent of exiftool's version)
+    { label = 'w-jxl-jbrd-del', args = '-JPEGReconstructionData= @@',
+      images = { 'JXL3.jxl', 'JXL4.jxl', 'lex_Jpeg2000_JXLOrient.jxl' } },
+    { label = 'w-jxl-jbrd-del-edit', args = '-JPEGReconstructionData= -Artist=LexiTest -XMP:Subject=x ' ..
+                                            '-XMPToolkit=LexiTest @@',
+      images = JBRD_IMAGES },
+    { label = 'w-jxl-jbrd-del-all', args = '-all= -JPEGReconstructionData= @@', images = JBRD_IMAGES },
+    { label = 'w-jxl-jbrd-all-del', args = '-JPEGReconstructionData= -all= @@', images = { 'JXL3.jxl' } },
+    -- an edit that changes nothing; groups excluded from -all=
+    { label = 'w-jxl-jbrd-noop', args = '-o %OUT%/ -XMP:Label= @@', images = { 'JXL3.jxl', 'JXL4.jxl' } },
+    { label = 'w-jxl-jbrd-keep', args = '-all= --EXIF:all @@',
+      images = { 'JXL3.jxl', 'lex_Jpeg2000_JXLOrient.jxl' } },
+    { label = 'w-jxl-jbrd-keep-xmp', args = '-all= --XMP:all @@', images = { 'lex_JXL_JbrdExtended.jxl' } },
     -- APP12 Ducky: Quality, Comment and Copyright edited, created in a new
     -- segment and deleted; the bare Comment goes to the COM segment (Ducky's
     -- is Avoid/Priority 0); a block running past the segment end
@@ -1333,8 +1387,14 @@ Cases.WRITE = {
       images = { 'lex_WriteQuickTime_Trailers.mov' } },
     -- an error in a non-QuickTime directory (a bad IFD0 offset in an HEIC
     -- Exif item, in the CMT1 box of a CR3) is demoted to a warning beginning
-    -- with "[error]", and the directory is copied as it was
+    -- with "[error]", and the directory is copied as it was; if nothing else
+    -- is written the file is not updated ("Nothing written due to metadata
+    -- errors", exit status 1); StrictWrite keeps it an error
     { label = 'w-qt-demote',    args = '-v -Artist=x -Copyright=y @@',
+      images = { 'lex_WriteQuickTime_BadExifItem.heic', 'lex_WriteQuickTime_BadCMT1.cr3' } },
+    { label = 'w-qt-demote-xmp', args = '-v -Artist=x -XMP:Label=q @@',
+      images = { 'lex_WriteQuickTime_BadExifItem.heic', 'lex_WriteQuickTime_BadCMT1.cr3' } },
+    { label = 'w-qt-strictwrite', args = '-v -api StrictWrite=1 -Artist=x -XMP:Label=q @@',
       images = { 'lex_WriteQuickTime_BadExifItem.heic', 'lex_WriteQuickTime_BadCMT1.cr3' } },
     -- HEIC item properties: only those of the primary item are written, and
     -- none is deleted
@@ -1376,6 +1436,22 @@ Cases.WRITE = {
       images = { 'lex_QuickTime_StereoXiaomi.heic' } },
     { label = 'w-qt-xiaomi-del', args = '-v3 -EXIF:all= -Artist=LexiTest @@',
       images = { 'lex_QuickTime_StereoXiaomi.heic' } },
+    -- a Xiaomi EXIF item with an APP segment after the EOI, written twice:
+    -- the item grows by the new tag only
+    { label = 'w-qt-xiaomi-eoi', args = '-v3 -Artist=LexiTest @@ -execute -v3 -Artist=LexiTest2 @@ ' ..
+                                       '-execute -a -G1 -EXIF:all @@',
+      images = { 'lex_QuickTime_XiaomiEOI.heic' } },
+    -- Keys tags of the com.* namespaces: changed, created and deleted, the
+    -- tag IDs written in full; a file ending like a trailer of length 0
+    { label = 'w-qt-androidkeys', args = '-v2 -Keys:AndroidTimeZone=+05:30 -Keys:LogVideoInfo=LexiLog ' ..
+                                        '-Keys:XiaomiExifInfo=LexiInfo -Keys:Artist=LexiTest @@ ' ..
+                                        '-execute -a -G1:7 -Keys:all @@ -execute -b -Keys:all @@',
+      images = { 'lex_QuickTime_AndroidKeys.mp4', 'QuickTime.mov' } },
+    { label = 'w-qt-androidkeys-del', args = '-v2 -Keys:AndroidTimeZone= -Keys:LogVideoInfo= ' ..
+                                            '-Keys:XiaomiExifInfo= @@ -execute -a -G1:7 -Keys:all @@',
+      images = { 'lex_QuickTime_AndroidKeys.mp4' } },
+    { label = 'w-qt-zerotrailer', args = '-v3 -Keys:Title=LexiTest @@',
+      images = { 'lex_QuickTime_ZeroTrailer.mp4' } },
     -- QuickTimeUndLang: 'und' (0x55c4) written instead of 0 for the default
     -- language of ItemList, UserData and Keys values; a language code in a
     -- UserData value with extra bytes before it (IText > 6)
@@ -1457,6 +1533,61 @@ Cases.WRITE = {
       images = { 'Canon.jpg' } },
     { label = 'w-thumb-invalid', args = '"-ThumbnailImage<=%AUX%/XMP.xmp" @@', images = { 'Canon.jpg' } },
     { label = 'w-thumb-invalid-m', args = '-m "-ThumbnailImage<=%AUX%/XMP.xmp" @@', images = { 'Canon.jpg' } },
+    -- an OtherImage of a JPEG that cannot be read: a minor error unless -m
+    { label = 'w-otherimage',   args = '-v3 -Artist=x @@', images = { 'lex_WriteExif_BadOtherImage.jpg' } },
+    { label = 'w-otherimage-m', args = '-m -v3 -Artist=x @@', images = { 'lex_WriteExif_BadOtherImage.jpg' } },
+    -- FujiFilm SmoothSkinEffect and AreaOptimalDRange maker note tags
+    { label = 'w-fuji-arearange', args = '-v2 -SmoothSkinEffect=Strong -AreaOptimalDRange=Off ' ..
+                                         '-AreaOptimalDRangeNight=Off @@',
+      images = { 'lex_FujiFilm_AreaDRange.jpg' } },
+    -- Z6III menu, recording and custom settings in the encrypted ShotInfo
+    { label = 'w-nikon-z6iii', args = '-v2 -Temperature2Start="25 C" -ImageSize=Small -WhiteBalanceSetting=Cloudy ' ..
+                                      '-FocusShiftNumberShots=300 -PixelShiftDelay="10 s" -MovieISOAutoMax#=1600 ' ..
+                                      '-ZebraPatternToneRange=Midtones -CHModeShootingSpeed="7 fps" ' ..
+                                      '-EVFWarmDisplayBrightness=1 -ExposureDelayTime#=2000 -Language=French @@',
+      images = { 'lex_Nikon_Z6IIIRecording.jpg', 'lex_Nikon_Z6IIIMenu.jpg' } },
+    -- the small Nikon blocks beside ShotInfo: tags whose Condition holds in one
+    -- of the two files only, the error history with a shifted date, and
+    -- OpticalCenterShift, which is not writable
+    { label = 'w-nikon-info', args = '-v2 -MeteringMode=Spot -LensColorCorrectionFactors="1.5 0.75" ' ..
+                                     '-ErrorCode2="Lens Error (0x09)" -ErrorBatteryVoltage2="7.5 V" ' ..
+                                     '-ErrorTime1+=1:30 -ErrorTime4="2026:01:02 03:04:05" ' ..
+                                     '-RadialDistortionCoefficient4=-0.5 -OpticalCenterShiftX=3 ' ..
+                                     '-DiffractionCompensation=Off -SkinSoftening=Low -HEStripByteCount=4711 ' ..
+                                     '-PortraitImpressionHue=+2.5 -PortraitImpressionBrightness=-3 ' ..
+                                     '-SubjectDetectionUsed=Animals -NativeISOMin=400 ' ..
+                                     '-AF-CPrioritySelection=Focus @@',
+      images = { 'lex_Nikon_Info1.jpg', 'lex_Nikon_Info2.jpg' } },
+    { label = 'w-nikon-info-cond', args = '-v2 -PictureControlAdjust="Default Settings" ' ..
+                                          '-PictureControlQuickAdjust=-3 -BurstStartSlotNumber=1 ' ..
+                                          '-BurstInfoValid=No -FlashGroupACompensation=+1.0 ' ..
+                                          '-FlashGroupBCompensation=+1.0 -FlashGroupCCompensation=-0.3 ' ..
+                                          '-MultiExposureMode="Image Overlay" -AFImageWidth=3000 ' ..
+                                          '-FocusDistanceRangeWidth=7 @@',
+      images = { 'lex_Nikon_Info1.jpg', 'lex_Nikon_Info2.jpg' } },
+    -- a value that does not fit its byte (a known deviation)
+    { label = 'w-nikon-hue-range', args = '-PortraitImpressionHue=99 @@', images = { 'lex_Nikon_Info1.jpg' } },
+    -- a value with RawConvInv is rounded only when it is written
+    { label = 'w-rawconvinv-round', args = '-v2 -Canon:MaxFocalLength=70.3 -Canon:MinFocalLength=20.7 @@',
+      images = { 'Canon.jpg' } },
+    -- write-only tags are not set through wildcards ("write-only and
+    -- unsafe"), nor copied from a file without naming them as destination
+    { label = 'w-writeonly-wild', args = '-v2 "-Geosyn?=1" "-Force*=EXIF" "-Sym*=out/x.jpg" -Artist=x @@',
+      images = { 'Canon.jpg' } },
+    { label = 'w-writeonly-copy', args = '-v2 -tagsFromFile import.json @@ -execute -v2 -tagsFromFile import.json ' ..
+                                       '-Geosync -SymLink -HardLink @@ -execute -v2 -tagsFromFile import.json "-Geosync<Geosync" @@',
+      copy = { 'src/test/images/lex_Import_Dangerous/import.json' }, images = { 'Canon.jpg' } },
+    -- CSV and JSON import: SourceFile, FileName, Directory, SymLink and
+    -- HardLink of the database are not written, neither with all columns nor
+    -- with the tags named
+    { label = 'w-csv-dangerous', args = '-v2 -csv=import.csv @@',
+      copy = { 'src/test/images/lex_Import_Dangerous/import.csv' }, images = { 'Canon.jpg' } },
+    { label = 'w-csv-dangerous-tags', args = '-v2 -csv=import.csv -Artist -FileName -SymLink -HardLink @@',
+      copy = { 'src/test/images/lex_Import_Dangerous/import.csv' }, images = { 'Canon.jpg' } },
+    { label = 'w-json-dangerous', args = '-v2 -json=import.json @@',
+      copy = { 'src/test/images/lex_Import_Dangerous/import.json' }, images = { 'Canon.jpg' } },
+    { label = 'w-json-dangerous-tags', args = '-v2 -json=import.json -all @@',
+      copy = { 'src/test/images/lex_Import_Dangerous/import.json' }, images = { 'Canon.jpg' } },
     -- the maker-note PreviewImage: not created where there is none, replaced
     -- in the EXIF segment, and one too large for it moved into a trailer
     { label = 'w-preview-new',  args = '-v3 "-PreviewImage<=%AUX%/Writer.jpg" @@',
@@ -1465,6 +1596,22 @@ Cases.WRITE = {
       images = { 'Casio2.jpg', 'Minolta.jpg', 'NikonD2Hs.jpg', 'OlympusE1.jpg', 'Pentax.jpg' } },
     { label = 'w-preview-large', args = '-v3 "-PreviewImage<=%REPO%/src/test/images/lex_WriteExif_LargeThumb.jpg" @@',
       images = { 'Casio2.jpg', 'Minolta.jpg', 'NikonD2Hs.jpg', 'OlympusE1.jpg', 'Pentax.jpg' } },
+    -- PreviewImage and JpgFromRaw in the SubIFDs of a DNG, whose offset tags
+    -- depend on the Compression and SubfileType of their directory: deleted,
+    -- replaced, and PreviewImage copied from a file that has none for it
+    { label = 'w-dng-preview-del', args = '-v2 -PreviewImage= @@',
+      images = { 'DNG.dng' } },
+    { label = 'w-dng-preview-repl', args = '-v2 "-PreviewImage<=%AUX%/Writer.jpg" @@',
+      images = { 'DNG.dng' } },
+    { label = 'w-dng-preview-copy', args = '-v2 -tagsFromFile %AUX%/ExifTool.jpg -PreviewImage @@',
+      images = { 'DNG.dng' } },
+    { label = 'w-dng-jpgfromraw-del', args = '-v2 -JpgFromRaw= @@',
+      images = { 'DNG.dng' } },
+    { label = 'w-dng-jpgfromraw-repl', args = '-v2 "-JpgFromRaw<=%AUX%/Writer.jpg" @@',
+      images = { 'DNG.dng' } },
+    -- a serial number that is not hexadecimal is rejected (hex() warns)
+    { label = 'w-canon-serial-nohex', args = '-v2 "-Canon:SerialNumber=#00000001" @@',
+      images = { 'Canon.jpg' } },
     -- a new file name that differs from an existing file in case only
     -- (IsSameFile: a temporary file tells a case-insensitive filesystem)
     { label = 'w-samefile',     args = '-o SRC.JPG %SRC% -execute -FileName=SRC.JPG %SRC%',
@@ -1536,6 +1683,12 @@ end
 -- exiftool's own %-formats (%Y, %%f, %%e) live in the same string --
 -- placeholder substitution is literal, so they pass through untouched.
 --------------------------------------------------------------------------------
+local function jbrdCases(...)
+    local files = {}
+    for i, name in ipairs({ ... }) do files[i] = 'src/test/images/lex_JXL_JbrdCases/' .. name .. '.jxl' end
+    return files
+end
+
 Cases.DIR = {
     -- a Brotli-compressed JUMBF box in a JXL (a directory of its own, so that
     -- no write variant meets it: writing it makes Perl print an interpreter
@@ -1544,6 +1697,33 @@ Cases.DIR = {
     -- checkout itself shows its real, changing FileAccessDate)
     { label = 'd-jxl-brotli-jumbf', args = '-v3 -a -u -G1 BrotliJUMBF.jxl',
       copy = { 'src/test/images/lex_Jpeg2000_BrotliJUMBF/BrotliJUMBF.jxl' } },
+    -- JXL files with JPEG reconstruction data (a directory of their own, since
+    -- exiftool loses metadata in most write variants): an EXIF box with a wrong
+    -- offset, an empty one, two XMP boxes, an XMP box too large for a JPEG
+    -- segment, an Adobe segment, EXIF and XMP behind the main image; read,
+    -- edited, and edited without the jbrd box
+    { label = 'd-jxl-jbrd',     args = '-v3 -a -u -G1 Adobe.jxl BadExif.jxl LargeXMP.jxl Late.jxl TwoXMP.jxl',
+      copy = jbrdCases('Adobe', 'BadExif', 'LargeXMP', 'Late', 'TwoXMP') },
+    -- the hash is exiftool's in all of them, with or without metadata
+    { label = 'd-jxl-jbrd-hash', args = '-ImageDataHash Adobe.jxl BadExif.jxl EmptyExif.jxl LargeXMP.jxl Late.jxl TwoXMP.jxl',
+      copy = jbrdCases('Adobe', 'BadExif', 'EmptyExif', 'LargeXMP', 'Late', 'TwoXMP') },
+    { label = 'd-jxl-jbrd-late-w', args = '-o %OUT%/ -Artist=LexiTest -Comment=x -XMP:all= Late.jxl',
+      copy = jbrdCases('Late') },
+    { label = 'd-jxl-jbrd-late-del', args = '-o %OUT%/ -JPEGReconstructionData= -XMP:Title=LexiTest Late.jxl',
+      copy = jbrdCases('Late') },
+    { label = 'd-jxl-jbrd-late-all', args = '-o %OUT%/ -all= Late.jxl', copy = jbrdCases('Late') },
+    { label = 'd-jxl-jbrd-empty', args = '-a -u -G1 EmptyExif.jxl', copy = jbrdCases('EmptyExif') },
+    { label = 'd-jxl-jbrd-empty-w', args = '-o %OUT%/ -XMP:Title=LexiTest -XMPToolkit=LexiTest EmptyExif.jxl',
+      copy = jbrdCases('EmptyExif') },
+    { label = 'd-jxl-jbrd-loss-w', args = '-o %OUT%/ -Artist=LexiTest BadExif.jxl LargeXMP.jxl TwoXMP.jxl',
+      copy = jbrdCases('BadExif', 'LargeXMP', 'TwoXMP') },
+    { label = 'd-jxl-jbrd-large-del', args = '-o %OUT%/ -JPEGReconstructionData= -Artist=LexiTest LargeXMP.jxl ' ..
+      '-execute -a -G1 -XMP:all -EXIF:all %OUT%/LargeXMP.jxl', copy = jbrdCases('LargeXMP') },
+    { label = 'd-jxl-jbrd-adobe-w', args = '-o %OUT%/ -Artist=LexiTest -Comment= Adobe.jxl', copy = jbrdCases('Adobe') },
+    { label = 'd-jxl-jbrd-adobe-del', args = '-o %OUT%/ -all= Adobe.jxl', copy = jbrdCases('Adobe') },
+    -- the file after one whose jbrd box is deleted stays as it is
+    { label = 'd-jxl-jbrd-next', args = '-JPEGReconstructionData= lex_JXL_JbrdExtended.jxl XMP.jpg',
+      copy = { 'src/test/images/lex_JXL_JbrdExtended.jxl', 'vendor/exiftool/t/images/XMP.jpg' } },
     -- Canon VignettingCorr: SetupVignettingCorr changes the shared tag table
     -- for each file, and what it sets stays for the next one (a Format, a
     -- RawConv that drops the value, the Hooks that move the offsets): one
@@ -1596,6 +1776,17 @@ Cases.DIR = {
     { label = 'd-filename-newdirs', args = '"-FileName=%OUT%/n1/n2/%%f_new.%%e" -P %IN%/ExifTool.jpg' },
     { label = 'd-directory-newdirs', args = '-Directory=%OUT%/d1/d2 %IN%/Canon.jpg' },
     { label = 'd-recurse',      args = '-r -S -FileName -FileSize %IN%' },
+    -- a directory reached again through a symbolic link is skipped with a
+    -- warning: a link to its own directory, and the second of two links to
+    -- one directory outside (without the links on Windows, see
+    -- Driver:prepare)
+    { label = 'd-recurse-cycle', args = '-r -S -FileName -FileSize %OUT%',
+      copy = { { from = 'vendor/exiftool/t/images/ExifTool.jpg', as = 'out/a.jpg' }, { link = '.', as = 'out/loop' } },
+      images = { 'Canon.jpg' } },
+    { label = 'd-recurse-sibling', args = '-r -S -FileName -FileSize %OUT%',
+      copy = { { from = 'vendor/exiftool/t/images/ExifTool.jpg', as = 'out/a.jpg' },
+               { link = '../in', as = 'out/link1' }, { link = '../in', as = 'out/link2' } },
+      images = { 'Canon.jpg' } },
     { label = 'd-ext',          args = '-ext jpg -S -FileType %IN%' },
     { label = 'd-if',           args = [[-if '$FileType eq "JPEG"' -S -FileName %IN%]] },
     -- Every Perl expression the documentation shows (exiftool POD: -if,

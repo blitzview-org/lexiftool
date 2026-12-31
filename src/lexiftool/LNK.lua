@@ -1601,6 +1601,7 @@ function LNK.ProcessItemID(et, dirInfo, tagTablePtr)
                 break
             end
             local len = Get16u(dataPt, beefStart)
+            if len < 8 then et:Warn('Bad 0xbeef extension length)'); break end
             local beefID = Get32u(dataPt, beefStart + 4)
             if (beefID & 0xffff0000) ~= 0xbeef0000 then et:Warn('Invalid 0xbeef extension'); break end
             if beefStart + len > endPos then et:Warn('Truncated 0xbeef extension'); break end

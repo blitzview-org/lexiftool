@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+	<key>NOTES</key>
+	<string>value of NOTES</string>
+	<key>GROUPS</key>
+	<string>value of GROUPS</string>
+	<key>FORMAT</key>
+	<string>value of FORMAT</string>
+	<key>Title</key>
+	<string>value of Title</string>
+</dict>
+</plist>

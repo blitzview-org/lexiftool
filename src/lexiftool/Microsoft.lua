@@ -1021,7 +1021,7 @@ local function ReadXtraValue(et, data, wantarray)
     while true do
         -- (stored value includes size of $valLen and $valType, so subtract 6)
         local valLen = Get32u(data, valPos - 6) - 6
-        if valPos + valLen > length(data) then break end
+        if valLen < 0 or valPos + valLen > length(data) then break end
         local valType = Get16u(data, valPos - 2)
         local val = substr(data, valPos, valLen)
         -- Note: all dumb Microsoft values are little-endian inside a big-endian-format file

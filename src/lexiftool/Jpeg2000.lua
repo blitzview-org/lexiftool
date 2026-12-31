@@ -2,7 +2,7 @@
 -- File:         lexiftool/Jpeg2000.lua
 -- Ported from:  lib/Image/ExifTool/Jpeg2000.pm
 --
--- Description:  Read JPEG 2000 meta information
+-- Description:  Read/write JPEG 2000 meta information
 --
 -- Revisions:    02/11/2005 - P. Harvey Created
 --               06/22/2007 - PH Added write support (EXIF, IPTC and XMP only)
@@ -31,6 +31,10 @@
 --                 Lua strings are reassigned to dataPt after each read.
 --               - IO::Uncompress::Brotli/IO::Compress::Brotli are the rock
 --                 compress.brotli (perl.evalRequire).
+--               Deviation from upstream (doc/differences.md, "JPEG XL files
+--               with JPEG reconstruction data"): a second Exif or XMP box
+--               before the main image of a file with a 'jbrd' box is an
+--               error when writing (only the last one would be written back).
 --------------------------------------------------------------------------------
 
 local ExifTool = require('lexiftool')
@@ -58,6 +62,7 @@ local findAll = perl.findAll
 local subst = perl.subst
 local tr = perl.tr
 local int = perl.int
+local ord = perl.ord
 local str = perl.str
 local lc, uc, ucfirst = perl.lc, perl.uc, perl.ucfirst
 
@@ -73,16 +78,18 @@ end
 local Jpeg2000 = {}
 
 -- ExifTool Jpeg2000 version (mirror of $Image::ExifTool::Jpeg2000::VERSION)
-Jpeg2000.VERSION = '1.45'
+Jpeg2000.VERSION = '1.47'
 
--- (upstream's predeclarations of ProcessJpeg2000Box, ProcessJUMD and
---  ProcessJXLCodestream; the subs below assign to these locals, and so does
---  ProcessBrotli, which the Main table references before its definition)
+-- (upstream's predeclarations of ProcessJpeg2000Box and ProcessJUMD; the
+--  subs below assign to these locals, and so does ProcessBrotli, which the
+--  Main table references before its definition)
 local ProcessJpeg2000Box
 local ProcessJUMD
-local ProcessJXLCodestream
 local ProcessJUMB
 local ProcessBrotli
+
+-- tag names for EXIF/XMP metadata box types
+local exifXmpName = { ['Exif'] = 'EXIF', ['xml '] = 'XMP' }
 
 local resolutionUnit = {
     [-3] = 'km',
@@ -98,7 +105,7 @@ local resolutionUnit = {
 }
 
 -- top-level boxes containing image data
-local isImageData = { jp2c=1, jbrd=1, jxlp=1, jxlc=1 }
+local isImageData = { jp2c=1, jxlp=1, jxlc=1 }
 
 -- map of where information is written in JPEG2000 image
 local jp2Map = {
@@ -123,7 +130,7 @@ local jp2Map = {
 }
 
 -- map of where information is written in a JXL image
-local jxlMap = {
+local jxlMap = { -- (port: also Jpeg2000.jxlMap, read by JXL.lua)
     IFD0         = 'Exif',
     XMP          = 'xml ',
    ['Exif']      = 'JP2',
@@ -512,14 +519,17 @@ Jpeg2000.Main = {
 --
 -- stuff seen in JPEG XL images:
 --
-  -- jbrd - JPEG Bitstream Reconstruction Data (allows lossless conversion back to original JPG)
+    jbrd = {  -- (allows lossless conversion back to original JPG)
+        Name = 'JPEGReconstructionData',
+        SubDirectory = { TagTable = 'lexiftool.JXL.jbrd' },
+    },
     jxlc = {
         Name = 'JXLCodestream',
-        SubDirectory = { TagTable = 'lexiftool.Jpeg2000.JXL' },
+        SubDirectory = { TagTable = 'lexiftool.JXL.Main' },
     },
     jxlp = {
         Name = 'PartialJXLCodestream',
-        SubDirectory = { TagTable = 'lexiftool.Jpeg2000.JXL' },
+        SubDirectory = { TagTable = 'lexiftool.JXL.Main' },
     },
     Exif = {
         Name = 'EXIF',
@@ -832,28 +842,6 @@ Jpeg2000.JUMD = {
     ['sig']   = { Name = 'JUMDSignature', PrintConv = function(_self, val) return unpack('H*', val) end },
 }
 
-Jpeg2000.JXL = {
-    GROUPS = { [1] = 'JXL', [2] = 'Image' },
-    NOTES = 'Information extracted from a JPEG XL codestream.',
-    VARS = { ID_FMT = 'none' },
-    PROCESS_PROC = false, -- predeclaration, see below for implementation
-    ImageWidth = { },
-    ImageHeight = { },
-    Orientation = {
-        Name = 'Orientation',
-        PrintConv = {
-            [1] = 'Horizontal (normal)',
-            [2] = 'Mirror horizontal',
-            [3] = 'Rotate 180',
-            [4] = 'Mirror vertical',
-            [5] = 'Mirror horizontal and rotate 270 CW',
-            [6] = 'Rotate 90 CW',
-            [7] = 'Mirror horizontal and rotate 90 CW',
-            [8] = 'Rotate 270 CW',
-        },
-    },
-}
-
 --------------------------------------------------------------------------------
 -- Read JUMBF box to keep track of sub-document numbers
 -- Inputs: 0) ExifTool ref, 1) dirInfo ref, 2) tag table ref
@@ -945,15 +933,74 @@ end
 Jpeg2000.ProcessJUMD = ProcessJUMD
 
 --------------------------------------------------------------------------------
--- Warn about error in Brotli compression/decompression
--- Inputs: 0) ExifTool ref, 1) box type, 2) true for decoding (Uncompress)
-local function BrotliWarn(et, type_, uncompress)
-    local enc, mod
-    if perlTruthy(uncompress) then enc, mod = 'decoding', 'Uncompress' else enc, mod = 'encoding', 'Compress' end
-    et:Warn('Error ' .. enc .. " '" .. type_ .. "' brob box")
-    et:Warn('Try updating to IO::' .. mod .. '::Brotli 0.004 or later')
+-- Brotli compress data
+-- Inputs: 0) ExifTool ref, 1) data ref, 2) data type
+-- Returns: Compressed data on success, or undef on failure
+-- - returns uncompressed Brotli stream for jbrd box if library not available
+local function BrotliCompress(et, data, type_)
+    local err, buff
+    -- handle simple case of compressing zero-length data
+    if length(data) == 0 then return '\x3b' end
+    local haveBro, IO_Compress_Brotli = perl.evalRequire('IO::Compress::Brotli')
+    if not haveBro then
+        err = 'Install IO::Compress::Brotli to write Brotli-compressed metadata'
+    else
+        local ok, res = pcall(IO_Compress_Brotli.bro, data)
+        if ok then buff = res end
+        if ok and perlTruthy(buff) then return buff end
+        err = 'Compress error. Try updating to IO::Compress::Brotli 0.004 or later'
+    end
+    et:Warn(err)
+    if type_ ~= 'jbrd' then return nil end -- (other types will revert back to 'Exif' or 'xml ' box)
+    if length(data) > 0x1000000 then et:Error('Exceeded jbrd size limit') return nil end
+
+    -- fallback: return as uncompressed data with Brotli header
+    local hdr = carray.new('char')
+    local bits = { Pos = 0, DataPt = hdr }
+    local JXL = require('lexiftool.JXL')
+    local SetBits, SetSel4 = JXL.SetBits, JXL.SetSel4
+    SetBits(bits, 4, 0x0b)    -- wbits
+    SetBits(bits, 1, 0)       -- is_last
+    SetSel4(bits, {16,1}, {20,1}, {24,1}, {32,0}, length(data))
+    SetBits(bits, 1, 1)       -- is_uncompressed
+    return hdr:tostring() .. data .. '\x03'   -- 0x03 is the end marker
 end
-Jpeg2000.BrotliWarn = BrotliWarn
+Jpeg2000.BrotliCompress = BrotliCompress
+
+--------------------------------------------------------------------------------
+-- Uncompress Brotli data
+-- Inputs: 0) ExifTool ref, 1) data ref, 2) data type, 3) max uncompressed length
+-- Returns: compressed data on success, or undef on failure
+local function BrotliUncompress(et, data, type_, maxLen) -- luacheck: ignore 212 (type_: unused upstream too)
+    local err
+    if data == nil or length(data) == 0 then return nil end
+    -- handle trivial case of compressed zero-length data
+    if length(data)==1 and (ord(data) & 0x30)==0x30 then return '' end
+    local haveUnbro, IO_Uncompress_Brotli = perl.evalRequire('IO::Uncompress::Brotli')
+    if not haveUnbro then
+        err = 'Install IO::Uncompress::Brotli to process Brotli-compressed metadata'
+    else
+        if not perlTruthy(maxLen) then maxLen = 100000000 end
+        local ok, buff = pcall(IO_Uncompress_Brotli.unbro, data, maxLen)
+        if ok then return buff end
+        err = 'Uncompress error. Try updating to IO::Uncompress::Brotli 0.004 or later'
+    end
+    while true do -- luacheck: ignore 512 (left by break, as upstream)
+        -- fallback: check for uncompressed data and return it if possible
+        local JXL = require('lexiftool.JXL')
+        local GetBits, GetSel4 = JXL.GetBits, JXL.GetSel4
+        local bits = { Pos = 4, DataPt = data }     -- (4 to skip WBITS)
+        if GetBits(bits, 1) ~= 0 then break end     -- is_last?
+        local len = GetSel4(bits, {16,1}, {20,1}, {24,1}, {0,-1})
+        if not (len > 0 and GetBits(bits, 1) ~= 0) then break end -- is_uncompressed
+        local pos = int((bits.Pos + 7) / 8)
+        if pos + len + 1 ~= length(data) then break end
+        return substr(data, pos, len)
+    end
+    if perlTruthy(et.IsWriting) then et:Error(err) else et:Warn(err) end
+    return nil
+end
+Jpeg2000.BrotliUncompress = BrotliUncompress
 
 --------------------------------------------------------------------------------
 -- Create new JPEG 2000 boxes when writing
@@ -961,6 +1008,7 @@ Jpeg2000.BrotliWarn = BrotliWarn
 -- Inputs: 0) ExifTool object ref, 1) Output file or scalar ref
 -- Returns: 1 on success
 local function CreateNewBoxes(et, outfile)
+    if perlTruthy(et.jbrdInfo) then return 1 end   -- completely different logic if jbrd box exists (grrr)
     local addTags = et.AddJp2Tags or { }
     local addDirs = et.AddJp2Dirs or { }
     et.AddJp2Tags = nil
@@ -986,9 +1034,9 @@ local function CreateNewBoxes(et, outfile)
     -- add UUID boxes (and/or JXL Exif/XML boxes)
     for _, dirName in ipairs(perl.sort(perl.keys(addDirs))) do
         -- handle JPEG XL XMP and EXIF
-        if dirName == 'xml ' or dirName == 'Exif' then
-            local tag, dir
-            if dirName == 'xml ' then tag, dir = 'xml ', 'XMP' else tag, dir = 'Exif', 'EXIF' end
+        if exifXmpName[dirName] then
+            local tag = dirName
+            local dir = exifXmpName[tag]
             local tagInfo = Jpeg2000.Main[tag]
             if tagInfo[1] then tagInfo = tagInfo[2] end -- (hack for stupid JXL XMP)
             local subdir = tagInfo.SubDirectory
@@ -1005,22 +1053,13 @@ local function CreateNewBoxes(et, outfile)
                 -- not sure why, but EXIF box is padded with leading 0's in my sample
                 local pad = dirName == 'Exif' and '\0\0\0\0' or ''
                 if perlTruthy(et.IsJXL) and perlTruthy(compress) then
+                    local dat = BrotliCompress(et, pad .. newdir, tag)
                     -- create as Brotli-compressed metadata
-                    local haveBro, IO_Compress_Brotli = perl.evalRequire('IO::Compress::Brotli')
-                    if haveBro then
-                        local compressed
-                        local ok, res = pcall(IO_Compress_Brotli.bro, pad .. newdir)
-                        if ok then compressed = res end
-                        if not ok or not perlTruthy(compressed) then
-                            BrotliWarn(et, dirName)
-                        else
-                            et:VPrint(0, '  Writing Brotli-compressed ' .. dir .. "\n")
-                            newdir = compressed
-                            pad = tag
-                            tag = 'brob'
-                        end
-                    else
-                        et:Warn('Install IO::Compress::Brotli to create Brotli-compressed metadata')
+                    if dat ~= nil then
+                        et:VPrint(0, '  Writing Brotli-compressed ' .. dir .. "\n")
+                        newdir = dat
+                        pad = tag
+                        tag = 'brob'
                     end
                 end
                 local boxhdr = pack('N', length(newdir) + length(pad) + 8) .. tag
@@ -1183,16 +1222,6 @@ function ProcessJpeg2000Box(et, dirInfo, tagTablePtr)
             if boxID == 'ftbl' then
                 et:Error("Can't yet handle fragmented JPX files")
                 return -1
-            elseif boxID == 'jbrd' then
-                if perlTruthy(et.OPTIONS.IgnoreMinorErrors) then
-                    et:Warn("Deleting 'jbrd' box")
-                    if raf then if not raf:Seek(boxLen-8,1) then et:Error('Seek error') end end
-                    goto nextBox
-                else
-                    et.Has_jbrd = 1
-                end
-            elseif boxID == 'jxlp' and et.Has_jbrd and et.DidEdit then
-                et:Error("Editing would break byte-for-byte JPEG recovery", 1)
             elseif boxID == 'colr' and perlTruthy(doColour) then
                 -- remove old colr boxes if necessary
                 if doColour == 1 then -- did we successfully write the new colr box?
@@ -1285,6 +1314,10 @@ function ProcessJpeg2000Box(et, dirInfo, tagTablePtr)
                 end
                 valuePtr = 0
                 dataLen = boxLen
+                if perlTruthy(et.jbrdInfo) and (boxID == 'jxlc' or boxID == 'jxlp' and isMatch(buff, [=[^[\x80-\xff]]=])) then
+                    -- read/write jbrd-affected metadata now that we have everything we need
+                    require('lexiftool.JXL').Finish_jbrd(et, dirInfo)
+                end
             elseif pos + boxLen > dirEnd then
                 err = ''
                 break
@@ -1342,6 +1375,8 @@ function ProcessJpeg2000Box(et, dirInfo, tagTablePtr)
                 })
                 if not tagInfo then goto nextBox end
             end
+            -- (Perl's autovivification, eg. for a 'brob' box with another type of data)
+            tagInfo = tagInfo or { }
             if tagInfo.SubDirectory then
                 local subdir = tagInfo.SubDirectory
                 local subdirStart = valuePtr
@@ -1366,18 +1401,40 @@ function ProcessJpeg2000Box(et, dirInfo, tagTablePtr)
                     OutFile = outfile,
                     Base = base + dataPos + subdirStart,
                 }
+                local fakeID = boxID
+                if boxID == 'brob' then
+                    -- I have seen 'brob' ID's with funny cases, so standardize these
+                    if isMatch(dataPt, [[(?i)^xml ]]) then fakeID = 'xml ' end
+                    if isMatch(dataPt, [[(?i)^Exif]]) then fakeID = 'Exif' end
+                end
+                if et.jbrdInfo ~= nil and exifXmpName[fakeID] then
+                    if perlTruthy(et.jbrdInfo) then
+                        -- completely different logic if jbrd box exists in JXL (grrr)
+                        et.jbrdInfo.BoxMeta = et.jbrdInfo.BoxMeta or { }
+                        -- (upstream: a second box of the same type silently replaces the first one,
+                        --  whose metadata is then missing from the written file)
+                        if outfile and et.jbrdInfo.BoxMeta[fakeID] and not et.DEL_GROUP[exifXmpName[fakeID]] then
+                            et:Error('Multiple ' .. exifXmpName[fakeID] .. ' boxes before main image')
+                        end
+                        et.jbrdInfo.BoxMeta[fakeID] = {
+                            DataPt = dataPt,
+                            BoxID = boxID,
+                        }
+                        if perlTruthy(verbose) then et:VPrint(2,et.INDENT .. "  (deferred processing)\n") end
+                        goto nextBox   -- process later
+                    end
+                    if not (et.TAGS_FROM_FILE or et.DEL_GROUP and (et.DEL_GROUP['*'] or
+                        et.DEL_GROUP[exifXmpName[fakeID]]))
+                    then
+                        et:Warn('Out-of-place ' .. exifXmpName[fakeID] .. ' box may result in duplicate metadata')
+                    end
+                end
                 local uuid_ = uuid[tagInfo.Name]
                 -- remove "UUID-" prefix to allow appropriate directories to be written as a block
                 subdirInfo.DirName = subst(subdirInfo.DirName, [[^UUID-]], '')
                 local subTable = GetTagTable(subdir.TagTable) or tagTablePtr
                 if outfile then
                     -- (special case for brob box, which may be EXIF or XMP)
-                    local fakeID = boxID
-                    if boxID == 'brob' then
-                        -- I have seen 'brob' ID's with funny cases, so standardize these
-                        if isMatch(dataPt, [[(?i)^xml ]]) then fakeID = 'xml ' end
-                        if isMatch(dataPt, [[(?i)^Exif]]) then fakeID = 'Exif' end
-                    end
                     local newdir
                     -- only edit writable UUID, Exif and jp2h boxes
                     if perlTruthy(uuid_) or fakeID == 'Exif' or (fakeID == 'xml ' and perlTruthy(et.IsJXL)) or
@@ -1389,31 +1446,19 @@ function ProcessJpeg2000Box(et, dirInfo, tagTablePtr)
                         local oldChanged = et.CHANGED
                         newdir = Writer().WriteDirectory(et, subdirInfo, subTable, subdir.WriteProc)
                         if et.CHANGED == oldChanged then newdir = nil end
-                        if newdir ~= nil then et.DidEdit = 1 end
                         if newdir ~= nil and length(newdir) == 0 then goto nextBox end -- next if deleting the box
                         -- compress JXL EXIF or XMP metadata if requested
-                        if newdir ~= nil and perlTruthy(et.IsJXL) and compress ~= nil and
-                            (fakeID == 'Exif' or fakeID == 'xml ')
-                        then
+                        if newdir ~= nil and perlTruthy(et.IsJXL) and compress ~= nil and exifXmpName[fakeID] then
                             if perlTruthy(compress) and boxID ~= 'brob' then
+                                local pad = boxID == 'Exif' and '\0\0\0\0' or ''
                                 -- rewrite as a Brotli-compressed 'brob' box
-                                local haveBro, IO_Compress_Brotli = perl.evalRequire('IO::Compress::Brotli')
-                                if haveBro then
-                                    local pad = boxID == 'Exif' and '\0\0\0\0' or ''
-                                    local compressed
-                                    local ok, res = pcall(IO_Compress_Brotli.bro, pad .. newdir)
-                                    if ok then compressed = res end
-                                    if not ok or not perlTruthy(compressed) then
-                                        BrotliWarn(et, boxID)
-                                    else
-                                        et:VPrint(0, '  Writing Brotli-compressed ' .. boxID .. "\n")
-                                        newdir = boxID .. compressed
-                                        boxID = 'brob'
-                                        valuePtr = 0; subdirStart = valuePtr
-                                        et.CHANGED = (et.CHANGED or 0) + 1
-                                    end
-                                else
-                                    et:Warn('Install IO::Compress::Brotli to write Brotli-compressed metadata')
+                                local dat = BrotliCompress(et, pad .. newdir, boxID)
+                                if dat ~= nil then
+                                    et:VPrint(0, '  Writing Brotli-compressed ' .. boxID .. "\n")
+                                    newdir = boxID .. dat
+                                    boxID = 'brob'
+                                    valuePtr = 0; subdirStart = valuePtr
+                                    et.CHANGED = (et.CHANGED or 0) + 1
                                 end
                             elseif not perlTruthy(compress) and boxID == 'brob' then
                                 -- (in this case, ProcessBrotli has returned uncompressed data,
@@ -1424,6 +1469,10 @@ function ProcessJpeg2000Box(et, dirInfo, tagTablePtr)
                                 et.CHANGED = (et.CHANGED or 0) + 1
                             end
                         end
+                    elseif boxID == 'jbrd' and perlTruthy(et.jbrdInfo) then
+                        -- process jbrd now and write later
+                        et:ProcessDirectory(subdirInfo, subTable)
+                        goto nextBox
                     elseif uuid_ ~= nil then
                         et:Warn('Not editing ' .. tagInfo.Name .. ' box', 1)
                     end
@@ -1434,7 +1483,7 @@ function ProcessJpeg2000Box(et, dirInfo, tagTablePtr)
                     if boxID == 'brob' then
                         -- (can't make tag Name 'XMP' or 'Exif' for Brotli-compressed tags because it
                         --  would break the logic in WriteDirectory(), so we do a lookup here instead)
-                        et.AddJp2Dirs[({ ['xml ']='XMP', ['Exif']='EXIF' })[fakeID] or ''] = nil
+                        et.AddJp2Dirs[exifXmpName[fakeID] or ''] = nil
                     else
                         et.AddJp2Dirs[tagInfo.Name] = nil   -- (eg. 'EXIF' or 'XMP')
                     end
@@ -1458,7 +1507,7 @@ function ProcessJpeg2000Box(et, dirInfo, tagTablePtr)
                             err = 'JPEG 2000 format error'
                             break
                         end
-                        et:Warn('Unrecognized ' .. tagInfo.Name .. ' box')
+                        et:Warn('Error processing ' .. tagInfo.Name .. ' box')
                     end
                 end
             elseif tagInfo.Format and not outfile then
@@ -1478,6 +1527,10 @@ function ProcessJpeg2000Box(et, dirInfo, tagTablePtr)
         ::nextBox::
         pos = pos + boxLen
     end
+    if perlTruthy(et.jbrdInfo) then
+        et:Error('JXL structural problem? jbrd not processed')
+        et.jbrdInfo = 0
+    end
     if err ~= nil then
         if not perlTruthy(err) then err = 'Truncated JPEG 2000 box' end
         if outfile then
@@ -1493,45 +1546,8 @@ end
 Jpeg2000.ProcessJpeg2000Box = ProcessJpeg2000Box
 
 --------------------------------------------------------------------------------
--- Get bits from current position in data block (least-significant bit first)
--- Inputs: 0) Bits object (Pos,DataPt), 1) number of bits to read, 2) tag name
--- Returns: value on success and stores as tag in $$bits{Vars} if name is given,
---          or 0 on failure and sets Error in bits object
-local function GetBits(bits, num, id)
-    if not perlTruthy(num) then return 0 end
-    local end_ = int((bits.Pos + num - 1) / 8) -- end byte
-    if end_ >= length(bits.DataPt) then
-        bits.Pos = bits.Pos + num
-        bits.Error = 1
-        return 0
-    end
-    local i = int(bits.Pos / 8)   -- index to current byte in data block
-    local b = bits.Pos - i * 8   -- position of current bit (0=lsb, 7=msb)
-    bits.Pos = bits.Pos + num
-    local byte = Get8u(bits.DataPt, i)
-    local val, j = 0, 0
-    while true do
-        local n = num
-        if n + b > 8 then n = 8 - b end -- limit to num bits available in this byte
-        num = num - n
-        local mask = (0xff << b) & (0xff >> (8 - b - n))
-        val = val | ((byte & mask) << (j - b))
-        if num == 0 then break end
-        j = j + n
-        i = i + 1
-        byte = Get8u(bits.DataPt, i)  -- get next byte
-        b = 0
-    end
-    if perlTruthy(id) then
-        bits.Vars = bits.Vars or {}
-        bits.Vars[id] = val
-    end
-    return val
-end
-
---------------------------------------------------------------------------------
 -- Read/write Brotli-encoded metadata
--- Inputs: 0) ExifTool ref, 1) dirInfoRef, 2) tag table ref
+-- Inputs: 0) ExifTool ref, 1) dirInfo ref, 2) tag table ref
 -- Returns: 1 on success when reading, or new data when writing (undef if unchanged)
 -- (ref https://libjxl.readthedocs.io/en/latest/api_decoder.html)
 function ProcessBrotli(et, dirInfo, tagTablePtr)
@@ -1541,7 +1557,7 @@ function ProcessBrotli(et, dirInfo, tagTablePtr)
 
     local isWriting = dirInfo.IsWriting
     local type_ = substr(dataPt, 0, 4)
-    if not perlTruthy(isWriting) then et:VerboseDir("Decrypted Brotli '" .. type_ .. "'") end
+    if not perlTruthy(isWriting) then et:VerboseDir("Uncompressed Brotli '" .. type_ .. "'") end
     local knownType = { exif = 'Exif', ['xml '] = 'xml ', jumb = 'jumb' }
     local stdType = knownType[lc(type_)]
     if not stdType then
@@ -1552,129 +1568,57 @@ function ProcessBrotli(et, dirInfo, tagTablePtr)
         et:Warn("Incorrect case for Brotli '" .. type_ .. "' data (should be '" .. stdType .. "')")
         type_ = stdType
     end
-    local haveUnbro, IO_Uncompress_Brotli = perl.evalRequire('IO::Uncompress::Brotli')
-    if haveUnbro then
-        local haveBro, IO_Compress_Brotli
-        if perlTruthy(isWriting) then haveBro, IO_Compress_Brotli = perl.evalRequire('IO::Compress::Brotli') end
-        if perlTruthy(isWriting) and not haveBro then
-            et:Warn('Install IO::Compress::Brotli to write Brotli-compressed metadata')
-            return nil
-        end
-        local compress = et:Options('Compress')
-        local verbose = perlTruthy(isWriting) and 0 or et:Options('Verbose')
-        local dat = substr(dataPt, 4)
-        local ok, res = pcall(IO_Uncompress_Brotli.unbro, dat, 100000000)
-        if ok then dat = res end
-        if not ok then BrotliWarn(et, type_, 1) return 1 end
-        if perl.num(verbose) > 2 then et:VerboseDump(dat, { Prefix = et.INDENT .. '  ' }) end
-        local dirInfo2 = { DataPt = dat }
-        local oldChanged = et.CHANGED
-        if type_ == 'xml ' then
-            dirInfo2.DirName = 'XMP' -- (necessary for block read/write)
-            local XMP = require('lexiftool.XMP')
-            if perlTruthy(isWriting) then
-                if perlTruthy(compress) then dirInfo2.Compact = 1 end  -- (no need to add padding if writing compressed)
-                dat = Writer().WriteDirectory(et, dirInfo2, tagTablePtr)
-                if et.CHANGED == oldChanged then dat = nil end
-                if dat ~= nil then et.DidEdit = 1 end
-            else
-                XMP.ProcessXMP(et, dirInfo2, tagTablePtr)
-            end
-        elseif type_ == 'Exif' then
-            dirInfo2.DirName = 'EXIF' -- (necessary for block read/write)
-            dirInfo2.DirStart = 4 + (length(dat) > 4 and unpack('N', dat) or 0)
-            if dirInfo2.DirStart > length(dat) then
-                et:Warn("Corrupted Brotli '" .. type_ .. "' data")
-            elseif perlTruthy(isWriting) then
-                dat = Writer().WriteDirectory(et, dirInfo2, tagTablePtr, ExifTool.WriteTIFF)
-                if et.CHANGED == oldChanged then dat = nil end
-                if dat ~= nil then
-                    et.DidEdit = 1
-                    -- add back header word
-                    if length(dat) > 0 then dat = '\0\0\0\0' .. dat end
-                end
-            else
-                et:ProcessTIFF(dirInfo2, tagTablePtr)
-            end
-        elseif type_ == 'jumb' then
-            if perlTruthy(isWriting) then return nil end -- (can't yet write JUMBF)
-            ProcessJUMB(et, dirInfo2, tagTablePtr) -- (untested)
-        end
-        if perlTruthy(isWriting) then
-            if dat == nil then return nil end
-            -- rewrite as uncompressed if Compress option is set to 0 (or '')
-            if compress ~= nil and not perlTruthy(compress) then return dat end
-            local ok2, res2 = pcall(IO_Compress_Brotli.bro, dat)
-            if ok2 then dat = res2 end
-            if not ok2 then BrotliWarn(et, type_) return nil end
-            et:VPrint(0, '  Writing Brotli-compressed ' .. type_ .. "\n")
-            return type_ .. dat
-        end
-    else
-        et:Warn('Install IO::Uncompress::Brotli to decode Brotli-compressed metadata')
+    local dat = BrotliUncompress(et, substr(dataPt, 4), type_)
+    if dat == nil then
         if perlTruthy(isWriting) then return nil end
+        return 0
+    end
+    local compress = et:Options('Compress')
+    local verbose = perlTruthy(isWriting) and 0 or et:Options('Verbose')
+    if perl.num(verbose) > 2 then et:VerboseDump(dat, { Prefix = et.INDENT .. '  ' }) end
+    local dirInfo2 = { DataPt = dat }
+    local oldChanged = et.CHANGED
+    if type_ == 'xml ' then
+        dirInfo2.DirName = 'XMP' -- (necessary for block read/write)
+        local XMP = require('lexiftool.XMP')
+        if perlTruthy(isWriting) then
+            if perlTruthy(compress) then dirInfo2.Compact = 1 end  -- (no need to add padding if writing compressed)
+            dat = Writer().WriteDirectory(et, dirInfo2, tagTablePtr)
+            if et.CHANGED == oldChanged then dat = nil end
+        else
+            XMP.ProcessXMP(et, dirInfo2, tagTablePtr)
+        end
+    elseif type_ == 'Exif' then
+        dirInfo2.DirName = 'EXIF' -- (necessary for block read/write)
+        dirInfo2.DirStart = 4 + (length(dat) > 4 and unpack('N', dat) or 0)
+        if dirInfo2.DirStart > length(dat) then
+            et:Warn("Corrupted Brotli '" .. type_ .. "' data")
+        elseif perlTruthy(isWriting) then
+            dat = Writer().WriteDirectory(et, dirInfo2, tagTablePtr, ExifTool.WriteTIFF)
+            if et.CHANGED == oldChanged then dat = nil end
+            if dat ~= nil then
+                -- add back header word
+                if length(dat) > 0 then dat = '\0\0\0\0' .. dat end
+            end
+        else
+            et:ProcessTIFF(dirInfo2, tagTablePtr)
+        end
+    elseif type_ == 'jumb' then
+        if perlTruthy(isWriting) then return nil end -- (can't yet write JUMBF)
+        ProcessJUMB(et, dirInfo2, tagTablePtr) -- (untested)
+    end
+    if perlTruthy(isWriting) then
+        if dat == nil then return nil end
+        -- rewrite as uncompressed if Compress option is set to 0 (or '')
+        if compress ~= nil and not perlTruthy(compress) then return dat end
+        local buff = BrotliCompress(et, dat, type_)
+        if buff == nil then return nil end
+        et:VPrint(0, '  Writing Brotli-compressed ' .. type_ .. "\n")
+        return type_ .. buff
     end
     return 1
 end
 Jpeg2000.ProcessBrotli = ProcessBrotli
-
---------------------------------------------------------------------------------
--- Extract parameters from JPEG XL codestream
--- Inputs: 0) ExifTool ref, 1) dirInfo ref (with DataPt), 2) optional tag table ref
--- Returns: 1 on success
-function ProcessJXLCodestream(et, dirInfo, tagTbl)
-    local dataPt = dirInfo.DataPt
-
-    if not isMatch(dataPt, [[^(\0\0\0\0)?\xff\x0a]]) then -- validate codestream
-        return tagTbl and 1 or 0 -- fail if it was a JXL codestream file
-    end
-    -- ignore if already extracted (ie. subsequent jxlp boxes)
-    if et.ProcessedJXLCodestream then return 1 end
-    et.ProcessedJXLCodestream = 1
-    et:VerboseDir('JXLCodestream')
-    -- work with first 64 bytes of codestream data
-    -- (and add padding if necessary to avoid unpacking past end of data)
-    local dat
-    if length(dataPt) > 64 then
-        dat = substr(dataPt, 0, 64)
-    elseif length(dataPt) < 18 then
-        dat = dataPt .. ('\0'):rep(18) -- (so we'll have a minimum 14 bytes to work with)
-    else
-        dat = dataPt
-    end
-    dat = subst(dat, [[(?s)^\0\0\0\0]], '')  -- remove jxlp header word
-    local bits = {
-        DataPt = dat,
-        Pos    = 16, -- (start at bit 16)
-    }
-    local x, y
-    local small = GetBits(bits, 1)
-    if small ~= 0 then
-        y = (GetBits(bits, 5) + 1) * 8
-    else
-        y = GetBits(bits, ({ [0] = 9, 13, 18, 30 })[GetBits(bits, 2)]) + 1
-    end
-    local ratio = GetBits(bits, 3)
-    if ratio == 0 then
-        if small ~= 0 then
-            x = (GetBits(bits, 5) + 1) * 8
-        else
-            x = GetBits(bits, ({ [0] = 9, 13, 18, 30 })[GetBits(bits, 2)]) + 1
-        end
-    else
-        -- (inner pairs 1-based: $$r[0] is r[1])
-        local r = ({ [0] = {1,1},{12,10},{4,3},{3,2},{16,9},{5,4},{2,1} })[ratio-1]
-        x = int(y * r[1] / r[2])
-    end
-    if not tagTbl then tagTbl = GetTagTable('lexiftool.Jpeg2000.JXL') end
-    et:HandleTag(tagTbl, 'ImageWidth', x)
-    et:HandleTag(tagTbl, 'ImageHeight', y)
-    local orientation = 1
-    if GetBits(bits, 1) == 0 and GetBits(bits, 1) ~= 0 then orientation = GetBits(bits, 3) + 1 end
-    et:HandleTag(tagTbl, 'Orientation', orientation)
-    return 1
-end
-Jpeg2000.ProcessJXLCodestream = ProcessJXLCodestream
 
 --------------------------------------------------------------------------------
 -- Read/write meta information from a C2PA/JUMBF file
@@ -1729,7 +1673,11 @@ function Jpeg2000.ProcessJP2(et, dirInfo)
     end
     if outfile then
         if not Write(outfile, hdr) then return -1 end
-        if perlTruthy(et.IsJXL) then
+        if perlTruthy(et.jbrdInfo) then -- JXL with jbrd box (grrr)
+            Writer().InitWriteDirs(et, 'JPEG') -- will assemble JPEG file for writing
+            et.ADD_DIRS.ICC_Profile = nil -- can't add ICC_Profile
+            et.AddJp2Tags = { } -- (don't add JP2 tags in jbrd-JXL files)
+        elseif perlTruthy(et.IsJXL) then
             Writer().InitWriteDirs(et, jxlMap)
             et.AddJp2Tags = { } -- (don't add JP2 tags in JXL files)
         else
@@ -1764,67 +1712,9 @@ function Jpeg2000.ProcessJP2(et, dirInfo)
     return et:ProcessDirectory(dirInfo2, tagTablePtr)
 end
 
---------------------------------------------------------------------------------
--- Read/write meta information in a JPEG XL image
--- Inputs: 0) ExifTool object reference, 1) dirInfo reference
--- Returns: 1 on success, 0 if this wasn't a valid JPEG XL file, -1 on write error
-function Jpeg2000.ProcessJXL(et, dirInfo)
-    local raf = dirInfo.RAF
-    local outfile = dirInfo.OutFile
-    local n, hdr, buff
-
-    n, hdr = raf:Read(12)
-    if n ~= 12 then return 0 end
-    if hdr == '\0\0\0\x0cJXL \x0d\x0a\x87\x0a' then
-        -- JPEG XL in ISO BMFF container
-        et.IsJXL = 1
-    elseif isMatch(hdr, [[^\xff\x0a]]) then
-        -- JPEG XL codestream
-        if outfile then
-            if perlTruthy(et.OPTIONS.IgnoreMinorErrors) then
-                et:Warn('Wrapped JXL codestream in ISO BMFF container')
-            else
-                et:Error('Will wrap JXL codestream in ISO BMFF container for writing',1)
-                return 0
-            end
-            et.IsJXL = 2
-            local buff2 = '\0\0\0\x0cJXL \x0d\x0a\x87\x0a\0\0\0\x14ftypjxl \0\0\0\0jxl '
-            -- add metadata to empty ISO BMFF container
-            dirInfo.RAF = require('lexiftool.RandomAccess'):new(buff2)
-        else
-            et:SetFileType('JXL Codestream','image/jxl', 'jxl')
-            -- (rawget: the member, not the method of that name)
-            if rawget(et, 'ImageDataHash') and raf:Seek(0,0) then
-                et:ImageDataHash(raf, nil, 'JXL')
-            end
-            return ProcessJXLCodestream(et, { DataPt = hdr })
-        end
-    else
-        return 0
-    end
-    if not raf:Seek(0,0) then et:Error('Seek error') return 0 end
-
-    local success = Jpeg2000.ProcessJP2(et, dirInfo)
-
-    if outfile and success > 0 and et.IsJXL == 2 then
-        -- attach the JXL codestream box to the ISO BMFF file
-        if not raf:Seek(0,2) then return -1 end
-        local size = raf:Tell()
-        if not raf:Seek(0,0) then return -1 end
-        SetByteOrder('MM')
-        if not Write(outfile, ExifTool.Set32u(size + 8), 'jxlc') then return -1 end
-        while true do
-            n, buff = raf:Read(65536)
-            if n == 0 then break end
-            if not Write(outfile, buff) then return -1 end
-        end
-    end
-    return success
-end
-
 Jpeg2000.Main.PROCESS_PROC = ProcessJpeg2000Box
 Jpeg2000.Main.WRITE_PROC = ProcessJpeg2000Box
+Jpeg2000.jxlMap = jxlMap
 Jpeg2000.JUMD.PROCESS_PROC = ProcessJUMD
-Jpeg2000.JXL.PROCESS_PROC = ProcessJXLCodestream
 
 return Jpeg2000

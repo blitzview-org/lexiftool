@@ -1201,8 +1201,13 @@ Panasonic.Main = {
             [11] = 'L. Monochrome', -- #forum11194
             [12] = 'Like709', -- #forum14033
             [15] = 'L. Monochrome D', -- #forum11194
+            [16] = 'Flat', -- #github566
             [17] = 'V-Log', -- #forum14033
             [18] = 'Cinelike D2', -- #forum14033
+            [19] = 'Cinelike V2', -- #github566
+            [20] = 'L. Monochrome S', -- #github566
+            [21] = 'L. Classic Neo', -- #github566
+            [22] = 'Leica Monochrome', -- #github566
         },
     },
     [0x8a] = { -- #18
@@ -1296,6 +1301,7 @@ Panasonic.Main = {
             [3] = 'Focus Bracketing', -- #forum11194
         },
     },
+  -- 0x9a - see github582
     [0x9d] = { -- #18
         Name = 'InternalNDFilter',
         Writable = 'rational64u'

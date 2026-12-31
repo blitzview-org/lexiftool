@@ -1,0 +1,2 @@
+SourceFile,FileName,Directory,SymLink,File:HardLink,Artist,Copyright
+*,out/name.jpg,out,out/sym.jpg,out/hard.jpg,Lexi Artist,Lexi Copyright

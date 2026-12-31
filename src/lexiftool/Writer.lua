@@ -54,8 +54,8 @@
 --               Set16u/Set32u/SetRational64u/etc. take Perl's own signature
 --               (val, dataPt, pos), dataPt/pos optional, as in
 --               Image::ExifTool.pm/Writer.pl; %writeValueProc holds direct
---               references to them, and WriteValue cannot round its
---               caller's argument ($_[0]).
+--               references to them, and WriteValue returns the value it
+--               rounds in its caller's argument ($_[0]) as a second result.
 --               SetNewValue side (block 1): SetNewValuesFromFile (in full),
 --               Save/RestoreNewValues, SetSystemTags (in full; its darwin
 --               branch calls MacOS.SetMacOSTags) and others;
@@ -258,7 +258,7 @@ local writableType = {
     ICC = { 'ICC_Profile', 'WriteICC' },
     IND =   'InDesign',
     JP2 =   'Jpeg2000',
-    JXL =   'Jpeg2000',
+    JXL =   false,
     MIE =   false,
     MOV = { 'QuickTime',   'WriteMOV' },
     MRW =   'MinoltaRaw',
@@ -434,6 +434,7 @@ local ignorePrintConv = { OTHER = 1, BITMASK = 1, Notes = 1 }
 --           Group => family 0 or 1 group name (case insensitive)
 --           Replace => 0, 1 or 2 - overwrite previous new values (2=reset)
 --           Protected => bitmask to write tags with specified protections
+--           WrProtect => protect write-only tags from being set
 --           EditOnly => true to only edit existing tags (don't create new tag)
 --           EditGroup => true to only edit existing groups (don't create new group)
 --           Shift => undef, 0, +1 or -1 - shift value if possible
@@ -483,6 +484,7 @@ function Writer.SetNewValue(self, tag, value, opts)
     local verbose = self.OPTIONS.Verbose
     local out = self.OPTIONS.TextOut or io.stdout
     local protected = options.Protected or 0
+    local wrProtect = options.WrProtect
     local listOnly = options.ListOnly
     local setTags = options.SetTags
     local noFlat = options.NoFlat
@@ -766,6 +768,7 @@ function Writer.SetNewValue(self, tag, value, opts)
 --
 -- get list of tags we want to set
 --
+    if isMatch(tag, '[?*]') then wrProtect = 1 end -- prevent write-only tags from being written using wildcards
     local origTag = tag
     if not self.WRITE_PRIORITY then self:SetNewGroups() end -- (upstream Init does this)
     local matchingTags = FindTagInfo(tag)
@@ -979,11 +982,13 @@ function Writer.SetNewValue(self, tag, value, opts)
             -- don't write tag if protected
             local prot = tagInfo.Protected
             if noFlat and tagInfo.Flat ~= nil then prot = 1 end
+            -- increase protection for write-only tags when wildcards or copying
+            if perlTruthy(wrProtect) and perlTruthy(tagInfo.WriteOnly) and not perlTruthy(prot) then prot = 4 end
             if perlTruthy(prot) then
                 prot = prot & ~protected
                 if prot ~= 0 then
-                    local lkup = { [1] = 'unsafe', [2] = 'protected', [3] = 'unsafe and protected' }
-                    wasProtected = lkup[prot]
+                    wasProtected = ({ [1] = 'unsafe', [2] = 'protected',
+                        [3] = 'unsafe and protected', [4] = 'write-only and unsafe' })[prot]
                     if perl.num(verbose) > 1 then
                         local wgrp1 = Writer.GetWriteGroup1(self, tagInfo, writeGroup)
                         print(out, 'Sorry, ' .. wgrp1 .. ':' .. tag .. ' is ' .. perlStr(wasProtected) .. " for writing\n")
@@ -1568,7 +1573,7 @@ function Writer.SetNewValuesFromFile(self, srcFile, ...)
     local exclude, reqTags = { }, { }
 
     -- get initial SetNewValuesFromFile options
-    local opts = { Replace = 1 }    -- replace existing list items by default
+    local opts = { Replace = 1 } -- replace existing list items by default
     while type(setTags[1]) == 'table' do
         local o = remove(setTags, 1)
         for k, v in pairs(o) do
@@ -1716,6 +1721,7 @@ function Writer.SetNewValuesFromFile(self, srcFile, ...)
 -- simply transfer all tags from source image if no tags specified
 --
     if #setTags == 0 then
+        opts.WrProtect = 1
         -- transfer maker note information to this object
         self.MAKER_NOTE_BYTE_ORDER = srcExifTool.MAKER_NOTE_BYTE_ORDER
         local tagExtra = srcExifTool.TAG_EXTRA
@@ -1903,6 +1909,7 @@ function Writer.SetNewValuesFromFile(self, srcFile, ...)
                 if #setList == 0 then table.insert(setList, 1, { { }, '*', { '', '*' }, o }) end
                 -- exclude this tag by leaving $dst undefined
             else
+                o.WrProtect = 1 -- don't set write-only tag using wildcards
                 dst = { grp or '', o.WILD and '*' or tag } -- use same group name for dest
             end
             -- save in reverse order so we don't set tags before an exclude
@@ -3191,8 +3198,13 @@ function Writer.WriteInfo(self, infile, outfile, outType)
     if rtnVal < 0 then
         if not self.VALUE.Error then self:Error('Error writing output file') end
         rtnVal = 0    -- return 0 on failure
-    elseif rtnVal > 0 then
-        if not perlTruthy(self.CHANGED) then rtnVal = rtnVal + 1 end
+    elseif rtnVal > 0 and not perlTruthy(self.CHANGED) then
+        if self.ErrorWasDemoted then
+            self:Error('Nothing written due to metadata errors')
+            rtnVal = 0
+        else
+            rtnVal = 2
+        end
     end
     -- set things back to the way they were
     self.RAF = oldRaf
@@ -4774,6 +4786,7 @@ function Writer.RemoveNewValuesForGroup(self, group)
                 for _, g in ipairs(groups) do
                     if isMatchDyn(g, '(?i)^(' .. grp0 .. '|' .. wgrp .. ')$') then found = true break end
                 end
+                found = found and not perlTruthy(tagInfo.KeepWhenDeleteAll)
             end
             if found then
                 if out then print(out, 'Removed new value for ' .. wgrp .. ':' .. tagInfo.Name .. '\n') end
@@ -5247,7 +5260,7 @@ function Writer.WriteDirectory(self, dirInfo, tagTablePtr, writeProc)
     if out then
         if newData ~= nil and newLen == 0 then print(out, '  Deleting ' .. name .. "\n") end
         if self.CHANGED == oldChanged and perl.num(self.OPTIONS.Verbose) > 2 then
-            print(out, (self.INDENT or '') .. '  [nothing changed in ' .. name .. "]\n")
+            print(out, '    [nothing changed in ' .. name .. "]\n")
         end
     end
     return newData
@@ -6231,10 +6244,10 @@ end
 --         3) optional data reference, 4) value offset (may be negative for bytes from end)
 -- Returns: packed value (and sets value in data) or undef on error
 -- Notes: May modify input value to round for integer formats
--- (Lua: the data reference is a carray; the caller's value is not modified)
+-- (Lua: the data reference is a carray; the rounded value is a second result)
 function Writer.WriteValue(val, format, count, dataPt, offset)
     local proc = writeValueProc[format]
-    local packed
+    local packed, rounded
 
     if proc then
         local vals = split(' ', val)
@@ -6254,7 +6267,7 @@ function Writer.WriteValue(val, format, count, dataPt, offset)
                     if not ExifTool.IsFloat(val) then return nil end
                     -- round to nearest integer
                     val = perl.int(val + (val < 0 and -0.5 or 0.5))
-                    -- ($_[0] = $val: the caller's argument, no Lua counterpart)
+                    rounded = val -- ($_[0] = $val: the caller's argument, here a second return value)
                 end
             elseif not ExifTool.IsFloat(val) then
                 if not (isMatch(format, '^rational') and (val == 'inf' or
@@ -6291,7 +6304,7 @@ function Writer.WriteValue(val, format, count, dataPt, offset)
         return nil
     end
     if dataPt then substr(dataPt, offset or 0, perl.length(packed), packed) end
-    return packed
+    return packed, rounded
 end
 
 --------------------------------------------------------------------------------
@@ -7195,12 +7208,12 @@ function Writer.WriteJPEG(self, dirInfo)
             break   -- all done parsing file
 
         elseif marker == 0xd9 and (isEXV or dirInfo.XiaomiMess) then
-            -- write EXV EOI (any trailer will be lost)
+            -- write EOI
             if not Writer.Write(outfile, "\xff\xd9") then err = 1 end
+            if dirInfo.XiaomiMess then goto nextMarker end  -- stupid Xiaomi may write APP segements after EOI
+            -- done writing EXV (any trailer will be lost)
             rtnVal = 1
-            if not dirInfo.XiaomiMess then break end
-            segData = ''
-
+            break
         elseif marker == 0x00 or marker == 0x01 or (marker >= 0xd0 and marker <= 0xd7) then
             if perlTruthy(verbose) and marker ~= 0 then print(out, 'JPEG ' .. markerName .. ":\n") end
             -- handle stand-alone markers 0x00, 0x01 and 0xd0-0xd7 (NULL, TEM, RST0-RST7)
@@ -8263,7 +8276,8 @@ function Writer.WriteBinaryData(self, dirInfo, tagTablePtr)
                     self:Error(tagInfo.DataTag .. " is too large (64 KiB max. for this file)")
                 end
             end
-            local rtnVal = Writer.WriteValue(newVal, format, count, dataPt, entry)
+            local rtnVal, rounded = Writer.WriteValue(newVal, format, count, dataPt, entry)
+            if rounded ~= nil then newVal = rounded end -- (Perl: WriteValue sets its argument)
             if rtnVal ~= nil then
                 self:VerboseValue("- " .. perlStr(dirName) .. ":" .. tagInfo.Name, val)
                 self:VerboseValue("+ " .. perlStr(dirName) .. ":" .. tagInfo.Name, newVal)

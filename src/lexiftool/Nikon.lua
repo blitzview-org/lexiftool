@@ -51,6 +51,7 @@
 --              37) Tom Lachecki, private communication
 --              38) https://github.com/exiftool/exiftool/pull/40 (and forum10893)
 --              39) Stefan Grube private communication (Z9)
+--              40) J. Chang (https://github.com/RdWing/z63patch) (Z6III)
 --              IB) Iliah Borg private communication (LibRaw)
 --              JD) Jens Duttke private communication
 --              NJ) Niels Kristian Bech Jensen private communication
@@ -72,7 +73,9 @@
 --                 a closure calling FormatString($val, $self).
 --               - Hash spreads (`%binaryDataAttrs`, `%nrwLevels`,
 --                 `%infoZSeries`, `%base64*`, `%nikonApertureConversions`,
---                 `%nikonFocalConversions`, `%afPointsNN` inside a PrintConv,
+--                 `%nikonFocalConversions`, the `%error*` hashes of
+--                 ErrorHistory (the `map` ranges in `%errorCode` written
+--                 out), `%afPointsNN` inside a PrintConv,
 --                 `%isoAutoHiLimitZ7`, `%nonCPULensApertureZ8`, NikonCustom's
 --                 `%buttonsZ8`/`%buttonsZ9`) are helper calls in front of the
 --                 entry (`nrwLevels { Name = ... }`); explicit fields win as in
@@ -113,6 +116,8 @@
 --               comment loses its padding spaces, and the `Offset13InfoZ9`
 --               position PrintConvs keep their unused named constants (one
 --               `luacheck: ignore 211` each).
+--               PortraitImpressionHue/-Brightness have no RawConvInv, so
+--               that a new value is checked (doc/differences.md).
 --               Write side: ProcessNikonEncrypted re-encrypts through
 --               WriteBinaryData (whose port returns undef for unchanged data;
 --               the raw block is used then, as upstream gets it back),
@@ -1323,10 +1328,34 @@ local iSOAutoShutterTimeZ9 = {
 }
 
 local languageZ9 = {
+    [0] = 'Bulgarian',
+    [1] = 'Czech',
+    [2] = 'Danish',
+    [3] = 'German',
     [4] = 'English',
     [5] = 'Spanish',
+    [6] = 'Greek',
     [7] = 'French',
-    [15] = 'Portuguese'
+    [8] = 'Indonesian',
+    [9] = 'Italian',
+    [10] = 'Hungarian',
+    [11] = 'Dutch',
+    [12] = 'Norwegian',
+    [13] = 'Polish',
+    [15] = 'Portuguese (Portugal)',
+    [16] = 'Russian',
+    [17] = 'Romanian',
+    [18] = 'Serbian',
+    [19] = 'Finnish',
+    [20] = 'Swedish',
+    [22] = 'Turkish',
+    [23] = 'Ukrainian',
+    [24] = 'Arabic',
+    [26] = 'Chinese (Simplified)',
+    [27] = 'Chinese (Traditional)',
+    [28] = 'Hindi',
+    [29] = 'Japanese',
+    [30] = 'Korean',
 }
 
 local meteringModeZ7 = {
@@ -1877,23 +1906,98 @@ local nefCompression = { -- #28 relocated to MakerNotes_0x51 at offset x'0a (Z9)
     [10] = 'Packed 14 bits', -- #28 (4 pixels in 7 bytes, eg. D6 uncompressed 14 bit)
     [13] = 'High Efficiency', -- #28
     [14] = 'High Efficiency*', -- #28
+    [15] = 'N-RAW', -- (in N-RAW video frames)
 }
 
 local noYes = { [0] = 'No' , [1] = 'Yes', }
 local offOn = { [0] = 'Off', [1] = 'On' }
 local onOff = { [0] = 'On',  [1] = 'Off' } -- luacheck: ignore 211 (unused upstream as well)
 
+local tempInfo = spread {
+    ValueConv    = function(_self, val) return val / 10 end,
+    ValueConvInv = function(_self, val) return val * 10 end,
+    PrintConv    = function(_self, val) return perl.str(val) .. ' C' end,
+    PrintConvInv = function(_self, val) return (subst(str(val), [[ ?C$]], '')) end,
+}
+
+local mbpsInfo = spread {
+    ValueConv    = function(_self, val) return val / 1e6 end,
+    ValueConvInv = function(_self, val) return val * 1e6 end,
+    PrintConv    = function(_self, val) return sprintf("%.1f MB/s", val) end,
+    PrintConvInv = function(_self, val) return (subst(str(val), [[(?i) ?MB/s$]], '')) end,
+}
+
 -- common attributes for writable BinaryData directories
-local binaryDataAttrs = function(t)
-    for k, v in pairs {
-        PROCESS_PROC = ExifTool.ProcessBinaryData,
-        WRITE_PROC = ExifTool.WriteBinaryData,
-        CHECK_PROC = ExifTool.CheckBinaryData,
-        WRITABLE = 1,
-        FIRST_ENTRY = 0,
-    } do t[k] = v end
-    return t
-end
+local binaryDataAttrs = spread {
+    PROCESS_PROC = ExifTool.ProcessBinaryData,
+    WRITE_PROC = ExifTool.WriteBinaryData,
+    CHECK_PROC = ExifTool.CheckBinaryData,
+    WRITABLE = 1,
+    FIRST_ENTRY = 0,
+}
+
+-- attributes for the entries in ErrorHistory (all zero if there was no error) (ref 40)
+local errorCode = spread {
+    -- (also seen 0xff for no error with D850/D7500 - PH)
+    RawConv = function(_self, val) if truthy(val) and num(val, '!=') ~= 0xff then return val end return nil end,
+    PrintHex = 1,
+    PrintConv = {
+        [0x06] = 'Previous Shutter Error (0x06)',
+        [0x07] = 'Shutter Position Error at Startup (0x07)',
+        [0x09] = 'Lens Error (0x09)',
+        [0x22] = 'Lens Error (0x22)',
+        [0x23] = 'Lens Communication Error (0x23)',
+        [0x30] = 'Shutter Position Error (0x30)',
+        [0x31] = 'Shutter Movement Timeout (0x31)',
+        [0x32] = 'Shutter Position Error (0x32)',
+        [0x33] = 'Shutter Movement Timeout (0x33)',
+        [0x39] = 'Shutter Timing Error (0x39)',
+        [0x3c] = 'Shutter Timing Error (0x3c)',
+        -- (code depends on the movement and the position where the motor stopped)
+        [0x51] = 'Shutter Motor Timeout (0x51)',
+        [0x52] = 'Shutter Motor Timeout (0x52)',
+        [0x53] = 'Shutter Motor Timeout (0x53)',
+        [0x54] = 'Shutter Motor Timeout (0x54)',
+        [0x55] = 'Shutter Motor Timeout (0x55)',
+        [0x56] = 'Shutter Motor Timeout (0x56)',
+        [0x57] = 'Shutter Motor Timeout (0x57)',
+        [0x58] = 'Shutter Motor Timeout (0x58)',
+        [0x59] = 'Shutter Motor Timeout (0x59)',
+        [0x5a] = 'Shutter Motor Timeout (0x5a)',
+        [0xa1] = 'Image Sensor Timeout (0xa1)',
+        [0xa2] = 'Image Sensor Timeout (0xa2)',
+        [0xa3] = 'Image Sensor Data Error (0xa3)',
+        [0xa4] = 'Image Sensor Data Error (0xa4)',
+        [0xa5] = 'Image Sensor Data Error (0xa5)',
+        [0xa6] = 'Image Sensor Data Error (0xa6)',
+        [0xa7] = 'Image Sensor Parameter Version Error (0xa7)',
+        [0xc1] = 'Shutter Response Timeout (0xc1)',
+        [0xc3] = 'Shutter Response Timeout (0xc3)',
+        [0xc5] = 'Shutter Response Timeout (0xc5)',
+    },
+}
+local errorVoltage = spread { -- (0 if not available, eg. for an error at startup)
+    Format = 'int16u',
+    RawConv = function(_self, val) if truthy(val) then return val end return nil end,
+    ValueConv = function(_self, val) return val / 1000 end,
+    ValueConvInv = function(_self, val) return int(num(val, '*') * 1000 + 0.5) end,
+    PrintConv = function(_self, val) return sprintf('%.2f V', val) end,
+    PrintConvInv = function(_self, val) return (subst(str(val), [[\s*V$]], '')) end,
+}
+local errorTime = spread { -- (seconds since 2000-01-01)
+    Format = 'int32u',
+    Groups = { [2] = 'Time' },
+    Shift = 'Time',
+    RawConv = function(_self, val) if truthy(val) then return val end return nil end,
+    ValueConv = function(_self, val) return ExifTool.ConvertUnixTime(val + 946684800) end,
+    ValueConvInv = function(_self, val) return num(ExifTool.GetUnixTime(val), '-') - 946684800 end,
+    PrintConv = function(self, val) return self:ConvertDateTime(val) end,
+    PrintConvInv = function(self, val) return self:InverseDateTime(val) end,
+}
+local errorCount = spread {
+    Format = 'int32u',
+    RawConv = function(_self, val) if truthy(val) then return val end return nil end,
+}
 
 local base64bin = spread { ValueConv = function(_self, val) return { ref = 'SCALAR', value = XMP.DecodeBase64(val) } end }
 local base64int32u = spread { ValueConv = function(_self, val) local val_ = XMP.DecodeBase64(val) return (unpack('V', val_)) end }
@@ -2314,6 +2418,14 @@ Nikon.Main = {
         Writable = 'rational64s',
         Count = 2,
     },
+    [0x0040] = { -- #40
+        Name = 'FirmwareInfo',
+        SubDirectory = { TagTable = 'lexiftool.Nikon.FirmwareInfo' },
+    },
+    [0x0042] = { -- #40
+        Name = 'MeteringInfo',
+        SubDirectory = { TagTable = 'lexiftool.Nikon.MeteringInfo' },
+    },
     [0x0044] = { -- #28
         Name = 'JPGCompression',
         RawConv = function(_self, val) if truthy(val) then return val end return nil end, -- undef for raw files
@@ -2327,6 +2439,14 @@ Nikon.Main = {
         Notes = 'left, top, width, height',
         Writable = 'int16u',
         Count = 4,
+    },
+    [0x0047] = { -- #40
+        Name = 'LensColorInfo',
+        SubDirectory = { TagTable = 'lexiftool.Nikon.LensColorInfo' },
+    },
+    [0x004d] = { -- #40
+        Name = 'ErrorHistory',
+        SubDirectory = { TagTable = 'lexiftool.Nikon.ErrorHistory' },
     },
     [0x004e] = { -- #28
         Name = 'NikonSettings',
@@ -2347,7 +2467,18 @@ Nikon.Main = {
         Flags = { 'Binary', 'Protected' },
         SubDirectory = { TagTable = 'lexiftool.Nikon.MakerNotes0x51' },
     },
-    --0x0053 #28 possibly a secondary DistortionControl block (in addition to DistortInfo)?  Certainly offset 0x04 within block contains tag AutoDistortionControl for Z72 and D6  (1=>On; 2=> Off)
+    [0x0053] = { -- #28/40 (long form of DistortionInfo in NEFInfo, but also in JPEG images)
+        Name = 'DistortionInfo2',
+        SubDirectory = { TagTable = 'lexiftool.Nikon.DistortionInfo2' },
+    },
+    [0x0054] = { -- #40 (same as in NEFInfo, but scaled to the JPEG size in JPEG images)
+        Name = 'OpticalCenterShift',
+        SubDirectory = { TagTable = 'lexiftool.Nikon.OpticalCenterShift' },
+    },
+    [0x0055] = { -- #40
+        Name = 'DiffractionInfo',
+        SubDirectory = { TagTable = 'lexiftool.Nikon.DiffractionInfo' },
+    },
     [0x0056] = { -- #28 (Z9)
         Name = 'MakerNotes0x56',
         Writable = 'undef',
@@ -2356,7 +2487,31 @@ Nikon.Main = {
         Flags = { 'Binary', 'Protected' },
         SubDirectory = { TagTable = 'lexiftool.Nikon.MakerNotes0x56' },
     },
+    [0x0057] = { -- #40
+        Name = 'SkinSofteningInfo',
+        SubDirectory = { TagTable = 'lexiftool.Nikon.SkinSofteningInfo' },
+    },
+    [0x0058] = { -- #40
+        Name = 'HEInfo',
+        SubDirectory = { TagTable = 'lexiftool.Nikon.HEInfo' },
+    },
+    [0x005a] = { -- #40
+        Name = 'PortraitImpressionInfo',
+        SubDirectory = { TagTable = 'lexiftool.Nikon.PortraitImpressionInfo' },
+    },
+    [0x005d] = { -- #40
+        Name = 'FlickerInfo',
+        SubDirectory = { TagTable = 'lexiftool.Nikon.FlickerInfo' },
+    },
     --0x005e #28 possibly DiffractionCompensation block?  Certainly offset 0x04 within block contains tag DiffractionCompensation
+    [0x0060] = { -- #40
+        Name = 'SubjectDetectionInfo',
+        SubDirectory = { TagTable = 'lexiftool.Nikon.SubjectDetectionInfo' },
+    },
+    [0x0061] = { -- #40 (Z6III)
+        Name = 'AFCustomInfo',
+        SubDirectory = { TagTable = 'lexiftool.Nikon.AFCustomInfo' },
+    },
     [0x0080] = { Name = 'ImageAdjustment',  Writable = 'string' },
     [0x0081] = { Name = 'ToneComp',         Writable = 'string' }, -- #2
     [0x0082] = { Name = 'AuxiliaryLens',    Writable = 'string' },
@@ -3320,6 +3475,10 @@ Nikon.Main = {
         Name = 'SilentPhotography',
         PrintConv = offOn,
     },
+    [0x00c0] = { -- #40
+        Name = 'NativeISOInfo',
+        SubDirectory = { TagTable = 'lexiftool.Nikon.NativeISOInfo' },
+    },
     [0x00c3] = {
         Name = 'BarometerInfo',
         SubDirectory = {
@@ -3916,11 +4075,13 @@ Nikon.PictureControl2 = binaryDataAttrs {
 -- Picture Control information V3 (ref PH, Z7)
 Nikon.PictureControl3 = binaryDataAttrs {
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
+    DATAMEMBER = { 0 },
     -- NOTE: Must set ByteOrder in SubDirectory if any multi-byte integer tags added
     [0] = {
         Name = 'PictureControlVersion',
         Format = 'undef[4]',
         Writable = 0,
+        RawConv = function(self, val) self.PictureControlVersion = val; return val end,
     },
     [8] = {
         Name = 'PictureControlName',
@@ -3936,16 +4097,36 @@ Nikon.PictureControl3 = binaryDataAttrs {
         PrintConv = function(self, val) return FormatString(val, self) end,
         PrintConvInv = function(_self, val) return uc(val) end,
     },
-    [54] = { -- (NC)
+    [52] = { -- #40 (Z6III/Z8)
         Name = 'PictureControlAdjust',
+        Condition = function(self) return not perl.lt(self.PictureControlVersion, '0310') end,
+        PrintConv = {
+            [0] = 'Default Settings',
+            [1] = 'Quick Adjust', -- (NC)
+            [2] = 'Full Control',
+        },
+    },
+    [53] = { -- #40 (Z6III/Z8)
+        Name = 'PictureControlQuickAdjust',
+        Condition = function(self) return not perl.lt(self.PictureControlVersion, '0310') end,
+        DelValue = 0xff,
+        ValueConv = function(_self, val) return val - 0x80 end,
+        ValueConvInv = function(_self, val) return val + 0x80 end,
+        PrintConv = function(_self, val) return Nikon.PrintPC(val) end,
+        PrintConvInv = function(_self, val) return Nikon.PrintPCInv(val) end,
+    },
+    [54] = { -- (NC) (always 1 for version 0310)
+        Name = 'PictureControlAdjust',
+        Condition = function(self) return perl.lt(self.PictureControlVersion, '0310') end,
         PrintConv = {
             [0] = 'Default Settings',
             [1] = 'Quick Adjust',
             [2] = 'Full Control',
         },
     },
-    [55] = { -- (NC)
+    [55] = { -- (NC) (effect level of Creative Picture Controls for version 0310?)
         Name = 'PictureControlQuickAdjust',
+        Condition = function(self) return perl.lt(self.PictureControlVersion, '0310') end,
         DelValue = 0xff,
         ValueConv = function(_self, val) return val - 0x80 end,
         ValueConvInv = function(_self, val) return val + 0x80 end,
@@ -5049,7 +5230,7 @@ Nikon.AFInfo2V0300 = binaryDataAttrs {
 
 Nikon.AFInfo2V0400 = binaryDataAttrs {
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
-    DATAMEMBER = { 0, 4, 5, 7, 66, 68 },
+    DATAMEMBER = { 0, 4, 5, 7, 62, 66, 68 },
     NOTES = [[
         AF information for Nikon cameras with the Expeed 7 processor: The Zf, Z6_3,
         Z8, Z9, Z50_2 and Z5_2.
@@ -5092,6 +5273,7 @@ Nikon.AFInfo2V0400 = binaryDataAttrs {
         Name = 'AFPointsUsed', -- Z8 and Z9 (AFInfo2Version 0400)
         Condition = function(self) return isMatch(self.Model, [[(?i)^NIKON (Z 8|Z 9)\b]]) and (num(self.AFAreaModeUsed) == 197 or num(self.AFAreaModeUsed) == 207) end,
         Format = 'undef[51]',
+        RawConv = function(self, val) if self.FILE_TYPE ~= 'MOV' or isMatch(val, [==[[^\0]]==]) then return val end return nil end,
         Notes = 'either AFPointsUsed or AFAreaX/YPosition will be set, but not both',
         ValueConv = function(_self, val) return join(' ', { unpack(('H2'):rep(51), val) }) end,
         ValueConvInv = function(_self, val) val = tr(val, ' ', '', 'd') return pack('H*', val) end,
@@ -5101,6 +5283,7 @@ Nikon.AFInfo2V0400 = binaryDataAttrs {
         Name = 'AFPointsUsed', -- Z6iii & Zf (AFInfo2Version 0401) and Z5ii (AFInfo2Version 0402)
         Condition = function(self) return isMatch(self.Model, [[(?i)^NIKON (Z6_3|Z f|Z5_2|ZR)\b]]) and (num(self.AFAreaModeUsed) == 197 or num(self.AFAreaModeUsed) == 207) end,
         Format = 'undef[38]',
+        RawConv = function(self, val) if self.FILE_TYPE ~= 'MOV' or isMatch(val, [==[[^\0]]==]) then return val end return nil end,
         ValueConv = function(_self, val) return join(' ', { unpack(('H2'):rep(38), val) }) end,
         ValueConvInv = function(_self, val) val = tr(val, ' ', '', 'd') return pack('H*', val) end,
         PrintConv = function(_self, val) return PrintAFPoints(val, afPoints299) end,
@@ -5109,6 +5292,7 @@ Nikon.AFInfo2V0400 = binaryDataAttrs {
         Name = 'AFPointsUsed', -- Z50ii (AFInfo2Version 0402)
         Condition = function(self) return isMatch(self.Model, [[(?i)^NIKON Z50_2\b]]) and (num(self.AFAreaModeUsed) == 197 or num(self.AFAreaModeUsed) == 207) end,
         Format = 'undef[29]',
+        RawConv = function(self, val) if self.FILE_TYPE ~= 'MOV' or isMatch(val, [==[[^\0]]==]) then return val end return nil end,
         ValueConv = function(_self, val) return join(' ', { unpack(('H2'):rep(29), val) }) end,
         ValueConvInv = function(_self, val) val = tr(val, ' ', '', 'd') return pack('H*', val) end,
         PrintConv = function(_self, val) return PrintAFPoints(val, afPoints231) end,
@@ -5117,7 +5301,7 @@ Nikon.AFInfo2V0400 = binaryDataAttrs {
     [0x3e] = {
         Name = 'AFImageWidth',
         Format = 'int16u',
-        RawConv = function(_self, val) if truthy(val) then return val end return nil end,
+        RawConv = function(self, val) self.AFImageWidth = val if truthy(val) then return val end return nil end,
     },
     [0x40] = {
         Name = 'AFImageHeight',
@@ -5185,6 +5369,7 @@ Nikon.AFInfo2V0400 = binaryDataAttrs {
     },
     [0x4a] = {
         Name = 'FocusResult',
+        Condition = function(self) return self.FILE_TYPE ~= 'MOV' or truthy(self.AFImageWidth) end, -- (AF information is blank in Z6III videos)
         -- in Manual Foucs mode, reflects the state of viewfinder focus indicator.
         -- In AF-C or AF-S, reflects the result of the last AF operation.
         PrintConv = { [0] = "Out of Focus", [1] = "Focus"},
@@ -6001,7 +6186,7 @@ Nikon.LensData0800 = binaryDataAttrs {
         Name = 'FocusDistanceRangeWidth',     -- #reflects the number of discrete absolute lens positions that are mapped to the reported FocusDistance.  Will
         -- be 1 near CFD reflecting very narrow focus distance bands (i.e., quite accurate).  Near Infinity will be something like 32.  Note: 0 at infinity.
         Format = 'int8u',
-        Condition = function(self) return truthy(self.LensID) and num(self.LensID) ~= 0 and self.FocusMode ~= 'Manual' end,
+        Condition = function(self) return truthy(self.LensID) and num(self.LensID) ~= 0 and not isMatch(self.FocusMode, [[(?i)^manual]]) end,
         RawConv = function(self, val) self.FocusDistanceRangeWidth = val; return val end,
         Unknown = 1,
     },
@@ -6032,7 +6217,7 @@ Nikon.LensData0800 = binaryDataAttrs {
     },
     [0x56] = { -- #28   #not valid for focus mode M
         Name = 'LensDriveEnd',     -- byte contains: 1 at CFD/MOD; 2 at Infinity; 0 otherwise
-        Condition = function(self) return truthy(self.LensID) and num(self.LensID) ~= 0 and self.FocusMode ~= 'Manual' end,   -- #valid for Z-mount lenses in focus
+        Condition = function(self) return truthy(self.LensID) and num(self.LensID) ~= 0 and not isMatch(self.FocusMode, [[(?i)^manual]]) end,   -- #valid for Z-mount lenses in focus
         -- modes other than M
         Format = 'int8u',
         RawConv = function(self, val)
@@ -8753,7 +8938,7 @@ Nikon.ShotInfoZ6III = {
     CHECK_PROC = ExifTool.CheckBinaryData,
     VARS = { ID_LABEL = 'Index', NIKON_OFFSETS = 0x24 },
     DATAMEMBER = { 0x04 },
-    IS_SUBDIR = { 0x30, 0x88, 0x90 },
+    IS_SUBDIR = { 0x30, 0x88, 0x90, 0x94 },
     WRITABLE = 1,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
     NOTES = 'These tags are extracted from encrypted data in images from the Z6III.',
@@ -8851,6 +9036,39 @@ Nikon.ShotInfoZ6III = {
             },
         },
     },
+    [0x94] = { -- (videos only, 0 in stills)
+        Name = 'RecordingInfoOffset',
+        Condition = function(self)
+            return matches(str(self.Model or ''), [[(?i)^NIKON Z6_3\b]]) ~= nil and
+                truthy(self.FirmwareVersion) and not perl.lt(str(self.FirmwareVersion), '02.00')
+        end,
+        RawConv = function(_self, val) return truthy(val) and val or nil end,
+        Format = 'int32u',
+        SubDirectory = { TagTable = 'lexiftool.Nikon.RecordingInfoZ6III', Start = function(_self, val) return num(val) end },
+    },
+}
+
+-- recording statistics in Z6III videos (ref 40)
+Nikon.RecordingInfoZ6III = binaryDataAttrs {
+    GROUPS = { [0] = 'MakerNotes', [2] = 'Video' },
+    FORMAT = 'int32u',
+    NOTES = [[
+        Recording statistics found in videos from the Z6III (firmware 2.00 and
+        later).
+    ]],
+    [0] = { Name = 'RecordingInfoVersion',  Unknown = 1 },
+    [2] = { Name = 'RecordingEndReason',    PrintConv = { [0] = 'Normal', [2] = 'Error' }, Unknown = 1 },
+    [4] = tempInfo { Name = 'Temperature2Start' },
+    [6] = tempInfo { Name = 'Temperature2End' },
+    [8] = tempInfo { Name = 'Temperature3Start', Unknown = 1 },
+    [10] = tempInfo { Name = 'Temperature3End',  Unknown = 1 },
+    [16] = mbpsInfo { Name = 'CardWriteSpeedMax' },
+    [17] = mbpsInfo { Name = 'CardWriteSpeedMin' },
+    [18] = mbpsInfo { Name = 'CardWriteSpeedAverage' },
+    [20] = { Name = 'CardWriteSpeedLast20', Format = 'int32u[20]', Unknown = 1 },
+    [40] = { Name = 'CardWriteSpeedNextSlot', Unknown = 1 },
+    [42] = { Name = 'RecordingEventFlags', PrintConv = function(_self, val) return sprintf("0x%x", val) end,
+        PrintConvInv = function(_self, val) return perl.hex(val) end, Unknown = 1 },
 }
 
 -- shot information for the Z7II firmware 1.00 (encrypted) - ref 28
@@ -9196,7 +9414,6 @@ Nikon.SeqInfoZ6iiiv2 = binaryDataAttrs {
             local i = sprintf("Frame %.0f of %.0f", val, self.FocusShiftNumberShots) -- something like Frame 1 of 100"
             -- for the Z8 fw3 with PixelShift Enabled, the frame count is correct, but the frame total needs to be
             -- multiplied by the number of PixelShift frames (which I cannot find)
-            if truthy(self.PixelShiftActive) and str(self.PixelShiftActive) == '1' then i = sprintf("Frame %.0f", val) end
             return "On: " .. i
         end,
     },
@@ -9252,7 +9469,6 @@ Nikon.SeqInfoZ9 = binaryDataAttrs {
             local i = sprintf("Frame %.0f of %.0f", val, self.FocusShiftNumberShots) -- something like Frame 1 of 100"
             -- for the Z8 fw3 with PixelShift Enabled, the frame count is correct, but the frame total needs to be
             -- multiplied by the number of PixelShift frames (which I cannot find)
-            if truthy(self.PixelShiftActive) and str(self.PixelShiftActive) == '1' then i = sprintf("Frame %.0f", val) end
             return "On: " .. i
         end,
         -- 2 bytes were added with Z8 firmware 3.0 support for pixel shift when focus stacking
@@ -9650,7 +9866,7 @@ Nikon.OrientationInfo = binaryDataAttrs {
 Nikon.MenuSettingsZ6III = binaryDataAttrs {
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
     NOTES = 'These tags are used by the Z6III.',
-    DATAMEMBER = { 360, 444, 492, 496, 536, 724, 748, 832, 838, 852, 880, 904, 1050 },
+    DATAMEMBER = { 360, 364, 444, 492, 496, 536, 724, 748, 832, 838, 852, 880, 904, 1050 },
     IS_SUBDIR = { 1255 },
     [360] = {
         Name = 'SingleFrame', -- 0=> Single Frame 1=> one of the continuous modes
@@ -9658,8 +9874,13 @@ Nikon.MenuSettingsZ6III = binaryDataAttrs {
         RawConv = function(self, val) self.SingleFrame = val; return val end,
     },
     [364] = {
-        Name = 'HighFrameRate', -- CH and C30/C60/C120 but not CL
+        Name = 'HighFrameRate',  -- CH and C30/C60/C120 but not CL
         PrintConv = highFrameRateZ9,
+        -- (Hook ref 40, not tested on firmware 1.10/1.11)
+        -- MovieShutterAngle (int32u at 384) was added in firmware 1.10
+        Hook = function(self)
+            return (truthy(self.FirmwareVersion) and not perl.lt(str(self.FirmwareVersion), "01.10")) and 4 or 0
+        end,
     },
     [444] = {
         Name = 'MultipleExposureMode',
@@ -9701,6 +9922,7 @@ Nikon.MenuSettingsZ6III = binaryDataAttrs {
     },
     [536] = {
         Name = 'FocusShiftNumberShots',
+        Format = 'int32u',
         RawConv = function(self, val) self.FocusShiftNumberShots = val; return val end,
     },
     [540] = {
@@ -9828,9 +10050,8 @@ Nikon.MenuSettingsZ6III = binaryDataAttrs {
     [904] = { Name = 'PixelShiftShooting', -- #off/on/on (series)
         RawConv = function(self, val) self.PixelShiftShooting = val; return val end,  PrintConv = multipleExposureModeZ9 },
     [906] = { Name = 'PixelShiftNumberShots', Condition = function(self) return num(self.PixelShiftShooting) > 0 end, PrintConv = pixelShiftNumberShots },
-    [908] = { Name = 'PixelShiftDelay',       -- seconds in set {0,1,2,3,5,10}
-        Condition = function(self) return num(self.PixelShiftShooting) > 0 end, PrintConv = function(_self, val)
-            return num(val, '==') == 0 and "No Delay" or sprintf("%.0f sec", val) end },
+    [908] = { Name = 'PixelShiftDelay',
+        Condition = function(self) return num(self.PixelShiftShooting) > 0 end, PrintConv = pixelShiftDelay },
     [910] = { Name = 'PixelShiftInterval',    -- seconds in integer range [0,30]
         Condition = function(self) return num(self.PixelShiftShooting) > 0 end, PrintConv = function(_self, val)
             return num(val, '==') == 0 and "No Delay" or sprintf("%.0f sec", val) end },
@@ -9840,9 +10061,12 @@ Nikon.MenuSettingsZ6III = binaryDataAttrs {
     --    #new tag with Z6III - only valid for H.264, frame rates for other movie types are at 1164
     [1046] = { Name = 'MovieSlowMotion',    PrintConv = movieSlowMotion,  Unknown = 1 },
     [1050] = { Name = 'MovieType',          RawConv = function(self, val) self.MovieType = val; return val end,        PrintConv = movieTypeZ9},
-    [1162] = { Name = 'MovieFrameSize',     PrintConv = movieFrameSizeZ9, Unknown = 1 },
-    [1164] = { Name = 'MovieFrameRate',     Condition = function(self) return num(self.MovieType) ~= 1 end, PrintConv = movieFrameRateZ6III,
-        Unknown = 1 },
+    [1162] = { Name = 'MovieFrameSize', Condition = function(self) return num(self.MovieType) == 2 end, PrintConv = movieFrameSizeZ9, Unknown = 1 },
+    [1164] = { Name = 'MovieFrameRate', Condition = function(self) return num(self.MovieType) == 2 end, PrintConv = movieFrameRateZ6III, Unknown = 1 },
+    [1166] = { Name = 'MovieFrameSize', Condition = function(self) return num(self.MovieType) == 3 end, PrintConv = movieFrameSizeZ9, Unknown = 1 },
+    [1168] = { Name = 'MovieFrameRate', Condition = function(self) return num(self.MovieType) == 3 end, PrintConv = movieFrameRateZ6III, Unknown = 1 },
+    [1170] = { Name = 'MovieFrameSize', Condition = function(self) return num(self.MovieType) == 4 end, PrintConv = movieFrameSizeZ9, Unknown = 1 },
+    [1172] = { Name = 'MovieFrameRate', Condition = function(self) return num(self.MovieType) == 4 end, PrintConv = movieFrameRateZ6III, Unknown = 1 },
     [1255] = {
         Name = 'CustomSettingsZ6III',
         Format = 'undef[700]',
@@ -9862,8 +10086,29 @@ Nikon.MenuSettingsZ6III = binaryDataAttrs {
 Nikon.MenuSettingsZ6IIIv2 = binaryDataAttrs {
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
     NOTES = 'These tags are used by the Z6III.',
-    DATAMEMBER = { 360, 448, 496, 500, 540, 712, 736, 832 },
+    DATAMEMBER = { 360, 448, 496, 500, 540, 712, 736, 820, 826, 840, 868, 892, 962 },
     IS_SUBDIR = { 1167 },
+    [352] = {
+        Name = 'MenuExposureTime',
+        Format = 'int16s',
+        Unknown = 1,
+        ValueConv = function(_self, val) return 2 ^ (-val / 24) end,
+        PrintConv = function(_self, val) return Exif.PrintExposureTime(val) end,
+    },
+    [354] = {
+        Name = 'MenuFNumber',
+        Format = 'int16u',
+        Unknown = 1,
+        ValueConv = function(_self, val) return 2 ^ (val / 48) end,
+        PrintConv = function(_self, val) return sprintf("%.1f", val) end,
+    },
+    [358] = {
+        Name = 'MenuISO',
+        Format = 'int16u',
+        Unknown = 1,
+        ValueConv = function(_self, val) return 100 * 2 ^ ((val - 120) / 24) end,
+        PrintConv = function(_self, val) return sprintf("%.0f", val) end,
+    },
     [360] = {
         Name = 'SingleFrame', -- 0=> Single Frame 1=> one of the continuous modes
         --Hidden => 1,
@@ -9872,6 +10117,12 @@ Nikon.MenuSettingsZ6IIIv2 = binaryDataAttrs {
     [364] = {
         Name = 'HighFrameRate', -- CH and C30/C60/C120 but not CL
         PrintConv = highFrameRateZ9,
+    },
+    [384] = {
+        Name = 'MovieShutterAngle',
+        Format = 'int32u',
+        ValueConv = function(_self, val) return val / 100 end,
+        PrintConv = function(_self, val) return sprintf("%.1f deg", val) end,
     },
     [448] = {
         Name = 'MultipleExposureMode',
@@ -9913,6 +10164,7 @@ Nikon.MenuSettingsZ6IIIv2 = binaryDataAttrs {
     },
     [540] = {
         Name = 'FocusShiftNumberShots',
+        Format = 'int32u',
         RawConv = function(self, val) self.FocusShiftNumberShots = val; return val end,
     },
     [544] = {
@@ -9927,6 +10179,21 @@ Nikon.MenuSettingsZ6IIIv2 = binaryDataAttrs {
         PrintConv = offOn,
     },
     [618] = { Name = 'PhotoShootingMenuBankImageArea', PrintConv = imageAreaZ9 },
+    [620] = {
+        Name = 'ImageCombination',
+        Format = 'int16u',
+        PrintConv = { [0] = 'RAW + JPEG/HEIF', [1] = 'RAW', [3] = 'JPEG/HEIF' },
+    },
+    [626] = {
+        Name = 'ImageSize',
+        Format = 'int16u',
+        PrintConv = { [0] = 'Large', [1] = 'Medium', [2] = 'Small' },
+    },
+    [630] = {
+        Name = 'NEFCompressionSetting',
+        Format = 'int16u',
+        PrintConv = { [1] = 'Lossless', [3] = 'High Efficiency*', [4] = 'High Efficiency' },
+    },
     [634] = { Name = 'AutoISO', PrintConv = offOn },
     [636] = {
         Name = 'ISOAutoHiLimit',
@@ -9936,11 +10203,67 @@ Nikon.MenuSettingsZ6IIIv2 = binaryDataAttrs {
         ValueConvInv = function(_self, val) return 8 * (val + 104) end,
         PrintConv = iSOAutoHiLimitZ6III,
     },
+    [648] = {
+        Name = 'WhiteBalanceSetting',
+        Format = 'int16u',
+        PrintConv = {
+            [0] = 'Auto',
+            [1] = 'Incandescent',
+            [2] = 'Fluorescent',
+            [3] = 'Direct Sunlight',
+            [4] = 'Flash',
+            [5] = 'Cloudy',
+            [6] = 'Shade',
+            [7] = 'Color Temperature',
+            [8] = 'Preset Manual',
+            [9] = 'Natural Light Auto',
+        },
+    },
+    [696] = {
+        Name = 'ColorSpaceSetting',
+        Format = 'int16u',
+        PrintConv = { [0] = 'sRGB', [1] = 'Adobe RGB' },
+    },
+    [698] = {
+        Name = 'ActiveD-LightingSetting',
+        Format = 'int16u',
+        PrintConv = {
+            [0] = 'Off',
+            [2] = 'Low',
+            [3] = 'Normal',
+            [4] = 'High',
+            [5] = 'Extra High',
+            [6] = 'Extra High 1',
+            [7] = 'Extra High 2',
+            [10] = 'Auto',
+        },
+    },
+    [700] = {
+        Name = 'LongExposureNR',
+        Unknown = 1,
+        PrintConv = offOn,
+    },
+    [702] = {
+        Name = 'HighISONRSetting',
+        Format = 'int16u',
+        PrintConv = offLowNormalHighZ7,
+    },
+    [704] = {
+        Name = 'VignetteControlSetting',
+        Format = 'int16u',
+        PrintConv = offLowNormalHighZ7,
+    },
     [706] = {
         Name = 'DiffractionCompensation',
         Format = 'int8u',
         PrintConv = offOn,
     },
+    [707] = {
+        Name = 'AutoDistortionControl',
+        Format = 'int8u',
+        PrintConv = offOn,
+    },
+    [708] = { Name = 'FlickerReductionShooting',PrintConv = offOn },
     [710] = { Name = 'NikonMeteringMode',   PrintConv = meteringModeZ7},
     [712] = {
         Name = 'FlashControlMode',
@@ -9997,10 +10320,116 @@ Nikon.MenuSettingsZ6IIIv2 = binaryDataAttrs {
             return n and num(n) / 100 or 1
         end,
     },
+    [814] = {
+        Name = 'FlashModeSetting',
+        Format = 'int16u',
+        Unknown = 1,
+        PrintConv = {
+            [0] = 'Fill Flash',
+            [1] = 'Red-eye Reduction',
+            [2] = 'Slow Sync + Red-eye',
+            [3] = 'Slow Sync',
+            [4] = 'Rear-curtain Sync',
+            [6] = 'Off',
+        },
+    },
+    [818] = {
+        Name = 'FocusModeSetting',
+        Format = 'int16u',
+        PrintConv = { [0] = 'Manual', [1] = 'AF-S', [2] = 'AF-C' },
+    },
+    [820] = { -- (moved from index 832 by ref 40)
+        Name = 'AFAreaMode',
+        RawConv = function(self, val) self.AFAreaMode = val; return val end,
+        PrintConv = aFAreaModeZ9,
+    },
     [822] = { Name = 'VRMode',   PrintConv = vRModeZ9},
-    [832] = { Name = 'AFAreaMode', RawConv = function(self, val) self.AFAreaMode = val; return val end, PrintConv = aFAreaModeZ9},
+    [826] = {
+        Name = 'BracketSet',
+        RawConv = function(self, val) self.BracketSet = val; return val end,
+        PrintConv = bracketSetZ9,
+    },
+    [828] = {
+        Name = 'BracketProgram',
+        Condition = function(self) return num(self.BracketSet) < 3 end,
+        Notes = 'AE and/or Flash Bracketing',
+        PrintConv = bracketProgramZ9,
+    },
+    [830] = {
+        Name = 'BracketIncrement',
+        Condition = function(self) return num(self.BracketSet) < 3 end,
+        Notes = 'AE and/or Flash Bracketing',
+        PrintConv = bracketIncrementZ9,
+    },
+    [840] = {
+        Name = 'HDR',
+        RawConv = function(self, val) self.HDR = val; return val end,
+        PrintConv = multipleExposureModeZ9,
+    },
+    [842] = { Name = 'HDRSaveIndividualRAW', PrintConv = offOn, Unknown = 1 },
+    [846] = { Name = 'SecondarySlotFunction', PrintConv = secondarySlotFunctionZ9 },
+    [852] = { Name = 'HDRLevel', Condition = function(self) return str(self.HDR) ~= '0' end, PrintConv = hdrLevelZ8 },
+    [856] = {
+        Name = 'Slot2JpgSize',
+        Unknown = 1,
+        PrintConv = { [0] = 'Large (6048x4032)', [1] = 'Medium (4528x3024)', [2] = 'Small (3024x2016)' },
+    },
     [866] = { Name = 'SubjectDetection',      PrintConv = subjectDetectionZ9 },
+    [868] = {
+        Name = 'DynamicAFAreaSize',
+        Condition = function(self) return num(self.AFAreaMode) == 2 end,
+        RawConv = function(self, val) self.DynamicAFAreaSize = val; return val end,
+        PrintConv = dynamicAfAreaModesZ9,
+    },
+    [872] = { Name = 'ToneMap',                       PrintConv = { [0] = 'SDR', [1] = 'HLG' }, Unknown = 1 },
+    [876] = { Name = 'PortraitImpressionBalance',     PrintConv = portraitImpressionBalanceZ8 },
+    [890] = { Name = 'HighFrequencyFlickerReduction', PrintConv = offOn, Unknown = 1 },
+    [892] = { Name = 'PixelShiftShooting', -- #off/on/on (series)
+        RawConv = function(self, val) self.PixelShiftShooting = val; return val end,  PrintConv = multipleExposureModeZ9 },
+    [894] = { Name = 'PixelShiftNumberShots', Condition = function(self) return num(self.PixelShiftShooting) > 0 end, PrintConv = pixelShiftNumberShots },
+    [896] = { Name = 'PixelShiftDelay',       Condition = function(self) return num(self.PixelShiftShooting) > 0 end, PrintConv = pixelShiftDelay },
+    [898] = { Name = 'PixelShiftInterval',    -- seconds in integer range [0,30]
+        Condition = function(self) return num(self.PixelShiftShooting) > 0 end, PrintConv = function(_self, val)
+            return num(val, '==') == 0 and "No Delay" or sprintf("%.0f sec", val) end },
+    [899] = { Name = 'PixelShiftElectronicShutter', PrintConv = offOn, Unknown = 1 },
+    [904] = { Name = 'AutoCaptureUserPreset', Format = 'int16u', PrintConv = function(_self, val) return 'User preset ' .. str(val + 1) end, Unknown = 1 },
+    [910] = { Name = 'SubjectDetectionAreaMF',       PrintConv = subjectDetectionAreaMZ6III }, -- new tag with Z6III
     [912] = { Name = 'LinkVRToFocusPoint',       PrintConv = offOn, Unknown = 1 },
+    [914] = { Name = 'DXImageSize', Format = 'int16u', PrintConv = { [0] = 'Large', [1] = 'Medium', [2] = 'Small' }, Unknown = 1 },
+    [916] = { Name = 'EnableDXImageSizes', PrintConv = offOn, Unknown = 1 },
+    [952] = { Name = 'MovieImageArea', Format = 'int16u', PrintConv = { [4] = 'FX', [5] = 'DX' } },
+    [958] = { Name = 'MovieSlowMotion',    PrintConv = movieSlowMotion,  Unknown = 1 },
+    [962] = { Name = 'MovieType',          RawConv = function(self, val) self.MovieType = val; return val end,        PrintConv = movieTypeZ9},
+    [964] = { Name = 'MovieISOAutoMax', Format = 'int16u',
+        ValueConv = function(_self, val) return 100 * 2 ^ ((val - 120) / 24) end, PrintConv = function(_self, val) return sprintf("%.0f", val) end, Unknown = 1 },
+    [966] = { Name = 'MovieAutoISO', PrintConv = offOn, Unknown = 1 },
+    [968] = { Name = 'MovieISO', Format = 'int16u',
+        ValueConv = function(_self, val) return 100 * 2 ^ ((val - 120) / 24) end, PrintConv = function(_self, val) return sprintf("%.0f", val) end, Unknown = 1 },
+    [1022] = { Name = 'MovieHighISONR', Format = 'int16u', PrintConv = offLowNormalHighZ7, Unknown = 1 },
+    [1032] = { Name = 'MovieFocusMode', Format = 'int16u', PrintConv = { [0] = 'Manual', [1] = 'AF-S', [2] = 'AF-C', [4] = 'AF-F' } },
+    [1034] = { Name = 'MovieAFAreaMode', Format = 'int16u', PrintConv = aFAreaModeZ9 },
+    [1042] = { Name = 'MovieMicrophone', Format = 'int16u', PrintConv = { [0] = 'Off', [1] = 'Auto', [2] = 'Manual' } },
+    [1046] = { Name = 'MovieAttenuator', PrintConv = offOn, Unknown = 1 },
+    [1054] = { Name = 'MovieTimecode', Format = 'int16u', PrintConv = { [0] = 'On', [1] = 'On (with HDMI output)', [2] = 'Off' }, Unknown = 1 },
+    [1056] = { Name = 'MovieTimecodeCountUp', Format = 'int16u', PrintConv = { [0] = 'Record Run', [1] = 'Free Run' }, Unknown = 1 },
+    [1060] = { Name = 'MovieTimecodeDropFrame', PrintConv = offOn, Unknown = 1 },
+    [1062] = { Name = 'MovieDestination', Format = 'int16u', PrintConv = { [0] = 'CFexpress/XQD Slot', [1] = 'SD Slot' }, Unknown = 1 },
+    [1072] = { Name = 'MovieToneModeH265', Format = 'int16u',
+        Condition = function(self) return num(self.MovieType) == 3 end, PrintConv = movieToneMapZ9 },
+    [1074] = { Name = 'MovieFrameSize', Condition = function(self) return num(self.MovieType) == 2 end, PrintConv = movieFrameSizeZ9, Unknown = 1 },
+    [1076] = { Name = 'MovieFrameRate', Condition = function(self) return num(self.MovieType) == 2 end,
+        PrintConv = movieFrameRateZ6III, Unknown = 1 },
+    [1078] = { Name = 'MovieFrameSize', Condition = function(self) return num(self.MovieType) == 3 end, PrintConv = movieFrameSizeZ9, Unknown = 1 },
+    [1080] = { Name = 'MovieFrameRate', Condition = function(self) return num(self.MovieType) == 3 end,
+        PrintConv = movieFrameRateZ6III, Unknown = 1 },
+    [1082] = { Name = 'MovieFrameSize', Condition = function(self) return num(self.MovieType) == 4 end, PrintConv = movieFrameSizeZ9, Unknown = 1 },
+    [1084] = { Name = 'MovieFrameRate', Condition = function(self) return num(self.MovieType) == 4 end,
+        PrintConv = movieFrameRateZ6III, Unknown = 1 },
+    [1088] = { Name = 'MovieSubjectDetection', Format = 'int16u', PrintConv = subjectDetectionZ9 },
+    [1094] = { Name = 'MoviePortraitImpressionBalance', Format = 'int16u', PrintConv = portraitImpressionBalanceZ8, Unknown = 1 },
+    [1110] = { Name = 'MovieSubjectDetectionAreaMF', Format = 'int16u', PrintConv = subjectDetectionAreaMZ6III, Unknown = 1 },
+    [1112] = { Name = 'MovieExternalAudioInput', Format = 'int16u', PrintConv = { [1] = 'External Microphone', [2] = 'Line' }, Unknown = 1 },
+    [1114] = { Name = 'MovieDigitalFlickerReduction', PrintConv = offOn, Unknown = 1 },
     [1167] = {
         Name = 'CustomSettingsZ6III',
         Format = 'undef[700]',
@@ -10009,6 +10438,12 @@ Nikon.MenuSettingsZ6IIIv2 = binaryDataAttrs {
     [2212] = { Name = 'Language',           PrintConv = languageZ9, Unknown = 1 },
     [2214] = { Name = 'TimeZone',           PrintConv = timeZoneZ9, SeparateTable = 'TimeZone' },
     [2220] = { Name = 'MonitorBrightness',  PrintConv = monitorBrightnessZ9, Unknown = 1 },        -- settings: -5 to +5 and Lo1, Lo2, Hi1, Hi2
+    [2438] = { Name = 'EmptySlotRelease',   PrintConv = { [0] = 'Disable Release', [1] = 'Enable Release' }, Unknown = 1 },
+    [2444] = { Name = 'EnergySavingMode',   PrintConv = offOn, Unknown = 1 },
+    [2470] = { Name = 'USBPowerDelivery',   PrintConv = offOn, Unknown = 1 },
+    [2474] = { Name = 'SaveFocusPosition',  PrintConv = offOn, Unknown = 1 },
+    [2481] = { Name = 'SilentPhotography',  PrintConv = offOn, Unknown = 1 },
+    [2490] = { Name = 'AirplaneMode',       PrintConv = offOn, Unknown = 1 },
 }
 
 Nikon.MenuSettingsZ7II = binaryDataAttrs {
@@ -12388,6 +12823,7 @@ Nikon.FlashInfo0300 = binaryDataAttrs {
         },
         {
             Name = 'FlashGroupACompensation',
+            Condition = function(self) return num(self.FlashGroupAControlMode) > 0 end,
             Format = 'int8s',
             ValueConv = function(_self, val) return -(val - 2) / 6 end,
             ValueConvInv = function(_self, val) return -6 * val + 2 end,
@@ -12406,6 +12842,7 @@ Nikon.FlashInfo0300 = binaryDataAttrs {
         },
         {
             Name = 'FlashGroupBCompensation',
+            Condition = function(self) return num(self.FlashGroupBControlMode) > 0 end,
             Format = 'int8s',
             ValueConv = function(_self, val) return -(val - 2) / 6 end,
             ValueConvInv = function(_self, val) return -6 * val + 2 end,
@@ -12424,6 +12861,7 @@ Nikon.FlashInfo0300 = binaryDataAttrs {
         },
         {
             Name = 'FlashGroupCCompensation',
+            Condition = function(self) return num(self.FlashGroupCControlMode) > 0 end,
             Format = 'int8s',
             ValueConv = function(_self, val) return -(val - 2) / 6 end,
             ValueConvInv = function(_self, val) return -6 * val + 2 end,
@@ -12481,6 +12919,7 @@ Nikon.MultiExposure2 = binaryDataAttrs {
         PrintConv = {
             [0] = 'Off',
             [1] = 'Multiple Exposure',
+            [2] = 'Image Overlay',
             [3] = 'HDR',
         },
     },
@@ -12629,7 +13068,7 @@ Nikon.MakerNotes0x51 = binaryDataAttrs {
 -- MakerNotes0x56 - burst info for Z8 and Z9
 Nikon.MakerNotes0x56 = binaryDataAttrs {
     GROUPS = { [0] = 'MakerNotes' },
-    DATAMEMBER = { 4, 12 },
+    DATAMEMBER = { 4 },
     [0] = {
         Name = 'FirmwareVersion56',
         Format = 'string[4]',
@@ -12648,7 +13087,7 @@ Nikon.MakerNotes0x56 = binaryDataAttrs {
         Name = 'BurstStartSlotNumber',
         Format = 'int32u',
         Condition = function(self) return truthy(self.BurstFlag) end,
-        Mask = 0x20000000,
+        Mask = 0x60000000,
         ValueConv = function(_self, val) return val + 1 end,
         ValueConvInv = function(_self, val) return val - 1 end,
     },
@@ -12685,10 +13124,8 @@ Nikon.MakerNotes0x56 = binaryDataAttrs {
         Condition = function(self) return truthy(self.BurstFlag) end,
     },
     [12] = {
-        Name = 'PixelShiftActive',    -- 1 => Pixel shift enabled (either directly or thru Focus Shift Shooting with Z8 fw 3.0)
-        RawConv = function(self, val) self.PixelShiftActive = val; return val end,
+        Name = 'BurstInfoValid',
         PrintConv = { [0] = 'No', [1] = 'Yes' },
-        --Hidden => 1
     },
 }
 
@@ -12719,7 +13156,341 @@ Nikon.NEFInfo = {
         Name = 'OpticalCenterShift',  -- Z-series optical center shift (IBIS sensor position)
         SubDirectory = { TagTable = 'lexiftool.Nikon.OpticalCenterShift' },
     },
-    -- 0x09 - undef[36]
+    -- 0x09 - undef[36]: same as MakerNotes WB_RBLevels
+    -- 0x0a - undef[14]: same as MakerNotes BlackLevel
+    -- 0x0b - undef[14]: same as MakerNotes CropArea
+    -- 0x0d - undef[8]: same as MakerNotes NEFCompression
+    -- 0x0e - undef[46,624]: same as MakerNotes NEFLinearizationTable
+    -- 0x0f - undef[14]: same as MakerNotes HEInfo
+    -- 0x10 - undef[8]: same as MakerNotes ColorTemperatureAuto
+    [0x12] = { -- #40
+        Name = 'CameraToXYZInfo',
+        SubDirectory = { TagTable = 'lexiftool.Nikon.CameraToXYZInfo' },
+    },
+    -- 0x13 - undef[186]: white balance table, 10 x { int16u Kelvin, rational32u red, rational32u blue }
+    -- (all blocks end with a little-endian CRC-16/CCITT-FALSE)
+}
+
+-- color matrix for D65 illuminant, constant for each model (ref 40)
+Nikon.CameraToXYZInfo = binaryDataAttrs {
+    GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
+    [0] = {
+        Name = 'CameraToXYZVersion',
+        Format = 'string[4]',
+    },
+    [4] = {
+        Name = 'CameraToXYZMatrix',
+        Format = 'rational64s[9]',
+    },
+}
+
+-- long form of DistortionInfo, with 2 additional sets of coefficients (ref 28/40)
+Nikon.DistortionInfo2 = binaryDataAttrs {
+    GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
+    [0] = {
+        Name = 'DistortionCorrectionVersion',
+        Format = 'string[4]',
+    },
+    -- 0x04 - int8u: same as DistortionCorrection in DistortionInfo
+    -- 0x05 - int8u: 3 (number of coefficient sets?)
+    [0x14] = {
+        Name = 'RadialDistortionCoefficient1',
+        Format = 'rational64s',
+        PrintConv = function(_self, val) return sprintf('%.5f', val) end,
+    },
+    [0x1c] = {
+        Name = 'RadialDistortionCoefficient2',
+        Format = 'rational64s',
+        PrintConv = function(_self, val) return sprintf('%.5f', val) end,
+    },
+    [0x24] = {
+        Name = 'RadialDistortionCoefficient3',
+        Format = 'rational64s',
+        PrintConv = function(_self, val) return sprintf('%.5f', val) end,
+    },
+    -- 0x40, 0x48, 0x50 - rational64s: second set of coefficients
+    -- 0x6c, 0x74, 0x7c - rational64s: third set of coefficients
+    [0x98] = {
+        Name = 'RadialDistortionCoefficient4',
+        Format = 'rational64s',
+        PrintConv = function(_self, val) return sprintf('%.5f', val) end,
+    },
+}
+
+-- firmware version information (photos only, ref 40)
+Nikon.FirmwareInfo = binaryDataAttrs {
+    GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
+    [0] = {
+        Name = 'FirmwareInfoVersion',
+        Format = 'string[4]',
+        Writable = 0,
+    },
+    [8] = {
+        Name = 'FirmwareVersion40',
+        Format = 'string[4]',
+        Writable = 0,
+        PrintConv = function(_self, val) val = subst(val, [[^(\d{2})]], '$1.') val = subst(val, '^0', '') return val end,
+    },
+}
+
+-- metering information (ref 40)
+Nikon.MeteringInfo = binaryDataAttrs {
+    GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
+    [0] = {
+        Name = 'MeteringInfoVersion',
+        Format = 'string[4]',
+        Writable = 0,
+    },
+    [4] = {
+        Name = 'MeteringMode',
+        PrintConv = {
+            [1] = 'Center-weighted Average',
+            [2] = 'Spot',
+            [3] = 'Matrix',
+            [4] = 'Highlight-weighted',
+        },
+    },
+}
+
+-- color correction for the spectral transmission of the lens (ref 40)
+Nikon.LensColorInfo = binaryDataAttrs {
+    GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
+    DATAMEMBER = { 4 },
+    [0] = {
+        Name = 'LensColorInfoVersion',
+        Format = 'string[4]',
+        Writable = 0,
+    },
+    [4] = {
+        Name = 'LensColorCorrection',
+        RawConv = function(self, val) self.LensColorCorr = val; return val end,
+        PrintConv = noYes, -- (Yes if transmission data was supplied by lens)
+    },
+    [8] = {
+        Name = 'LensColorCorrectionFactors', -- (red and blue? relative to green)
+        Condition = function(self) return truthy(self.LensColorCorr) end,
+        Format = 'int16u[2]',
+        ValueConv = function(_self, val)
+            local vals = split(' ', val)
+            for i, v in ipairs(vals) do vals[i] = num(v) / 0x8000 end
+            return join(' ', vals)
+        end,
+        ValueConvInv = function(_self, val)
+            local vals = split(' ', val)
+            for i, v in ipairs(vals) do vals[i] = int(num(v, '*') * 0x8000 + 0.5) end
+            return join(' ', vals)
+        end,
+    },
+}
+
+-- history of the last 5 camera errors, most recent first (ref 40)
+Nikon.ErrorHistory = binaryDataAttrs {
+    GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
+    NOTES = 'The last 5 errors logged by the camera, with the most recent first.',
+    [0] = {
+        Name = 'ErrorHistoryVersion',
+        Format = 'string[4]',
+        Writable = 0,
+    },
+    -- 0x08 - string[4]: "0100"
+    -- 0x0c - int32u: 9=Z8, 12=Z6III
+    -- 0x10 - string[4]: firmware version
+    -- 0x14 - int32u: 5 (number of entries)
+    [0x18] = errorCode { Name = 'ErrorCode1' },
+    [0x1a] = errorVoltage { Name = 'ErrorBatteryVoltage1' },
+    [0x1c] = errorTime { Name = 'ErrorTime1' },
+    [0x20] = errorCount { Name = 'ErrorShutterCount1' },
+    [0x24] = errorCode { Name = 'ErrorCode2' },
+    [0x26] = errorVoltage { Name = 'ErrorBatteryVoltage2' },
+    [0x28] = errorTime { Name = 'ErrorTime2' },
+    [0x2c] = errorCount { Name = 'ErrorShutterCount2' },
+    [0x30] = errorCode { Name = 'ErrorCode3' },
+    [0x32] = errorVoltage { Name = 'ErrorBatteryVoltage3' },
+    [0x34] = errorTime { Name = 'ErrorTime3' },
+    [0x38] = errorCount { Name = 'ErrorShutterCount3' },
+    [0x3c] = errorCode { Name = 'ErrorCode4' },
+    [0x3e] = errorVoltage { Name = 'ErrorBatteryVoltage4' },
+    [0x40] = errorTime { Name = 'ErrorTime4' },
+    [0x44] = errorCount { Name = 'ErrorShutterCount4' },
+    [0x48] = errorCode { Name = 'ErrorCode5' },
+    [0x4a] = errorVoltage { Name = 'ErrorBatteryVoltage5' },
+    [0x4c] = errorTime { Name = 'ErrorTime5' },
+    [0x50] = errorCount { Name = 'ErrorShutterCount5' },
+}
+
+-- diffraction compensation (ref 40)
+Nikon.DiffractionInfo = binaryDataAttrs {
+    GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
+    [0] = {
+        Name = 'DiffractionInfoVersion',
+        Format = 'string[4]',
+        Writable = 0,
+    },
+    [4] = { -- (always Off for RAW video, regardless of menu setting)
+        Name = 'DiffractionCompensation',
+        PrintConv = offOn,
+    },
+}
+
+-- skin softening (ref 40)
+Nikon.SkinSofteningInfo = binaryDataAttrs {
+    GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
+    [0] = {
+        Name = 'SkinSofteningInfoVersion',
+        Format = 'string[4]',
+        Writable = 0,
+    },
+    [4] = {
+        Name = 'SkinSoftening',
+        PrintConv = {
+            [0] = 'Off',
+            [1] = 'Low',
+            [2] = 'Normal',
+            [3] = 'High',
+        },
+    },
+    -- 5 - int8u: 1 if a face was found?
+}
+
+-- portrait impression balance (ref 40)
+Nikon.PortraitImpressionInfo = binaryDataAttrs {
+    GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
+    [0] = {
+        Name = 'PortraitImpressionInfoVersion',
+        Format = 'string[4]',
+        Writable = 0,
+    },
+    [4] = {
+        Name = 'PortraitImpressionBalance',
+        PrintConv = portraitImpressionBalanceZ8,
+    },
+    [5] = {
+        Name = 'PortraitImpressionHue',
+        RawConv = function(_self, val) if num(val, '==') == 255 then return nil end return val end,
+        -- (upstream: RawConvInv => '$val' here and below, which does nothing but
+        --  turn off the check of the new value, so that one out of range is
+        --  written modulo 256, e.g. "-29" for 99)
+        ValueConv = function(_self, val) return (val - 128) / 4 end,
+        ValueConvInv = function(_self, val) return num(val, '*') * 4 + 128 end,
+        PrintConv = function(_self, val) if num(val, '>') > 0 then return '+' .. str(val) end return val end,
+        PrintConvInv = function(_self, val) return num(val, '+') + 0 end,
+    },
+    [7] = {
+        Name = 'PortraitImpressionBrightness',
+        RawConv = function(_self, val) if num(val, '==') == 255 then return nil end return val end,
+        ValueConv = function(_self, val) return (val - 128) / 4 end,
+        ValueConvInv = function(_self, val) return num(val, '*') * 4 + 128 end,
+        PrintConv = function(_self, val) if num(val, '>') > 0 then return '+' .. str(val) end return val end,
+        PrintConvInv = function(_self, val) return num(val, '+') + 0 end,
+    },
+}
+
+-- flicker reduction (ref 40)
+Nikon.FlickerInfo = binaryDataAttrs {
+    GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
+    [0] = {
+        Name = 'FlickerInfoVersion',
+        Format = 'string[4]',
+        Writable = 0,
+    },
+    [4] = {
+        Name = 'HighFrequencyFlickerReduction',
+        PrintConv = offOn,
+    },
+}
+
+-- subject detection (Z6III firmware 2.0, ref 40)
+Nikon.SubjectDetectionInfo = binaryDataAttrs {
+    GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
+    [0] = {
+        Name = 'SubjectDetectionInfoVersion',
+        Format = 'string[4]',
+        Writable = 0,
+    },
+    [4] = {
+        Name = 'SubjectDetectionUsed', -- (as applied, may differ from SubjectDetection setting)
+        PrintConv = {
+            [1] = 'Off',
+            [2] = 'Auto',
+            [3] = 'People',
+            [4] = 'Animals',
+            [5] = 'Vehicles',
+            [6] = 'Birds',
+            [7] = 'Airplanes',
+        },
+    },
+}
+
+-- native ISO range for the current tone mode (ref 40)
+Nikon.NativeISOInfo = binaryDataAttrs {
+    GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
+    [0] = {
+        Name = 'NativeISOMin',
+        Priority = 0,
+        ValueConv = function(_self, val) return 100 * exp((val / 12 - 5) * log(2)) end,
+        ValueConvInv = function(_self, val) return (log(val / 100) / log(2) + 5) * 12 end,
+        PrintConv = function(_self, val) return int(val + 0.5) end,
+        PrintConvInv = function(_self, val) return val end,
+    },
+    [4] = {
+        Name = 'NativeISOMax',
+        Priority = 0,
+        ValueConv = function(_self, val) return 100 * exp((val / 12 - 5) * log(2)) end,
+        ValueConvInv = function(_self, val) return (log(val / 100) / log(2) + 5) * 12 end,
+        PrintConv = function(_self, val) return int(val + 0.5) end,
+        PrintConvInv = function(_self, val) return val end,
+    },
+}
+
+-- High Efficiency NEF information (ref 40)
+Nikon.HEInfo = binaryDataAttrs {
+    GROUPS = { [0] = 'MakerNotes', [2] = 'Image' },
+    [0] = {
+        Name = 'HEInfoVersion',
+        Format = 'string[4]',
+    },
+    [4] = {
+        Name = 'HEStripByteCount', -- (0 if not HE or HE*)
+        Format = 'int32u',
+    },
+    [8] = {
+        Name = 'HighEfficiency', -- (HE or HE*)
+        PrintConv = { [0] = 'No', [1] = 'Yes' },
+    },
+}
+
+-- AF custom settings (Z6III, ref 40)
+Nikon.AFCustomInfo = binaryDataAttrs {
+    GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
+    [0] = {
+        Name = 'AFCustomInfoVersion',
+        Format = 'string[4]',
+    },
+    [4] = {
+        Name = 'AF-SPrioritySelection',
+        PrintConv = {
+            [1] = 'Release',
+            [2] = 'Focus',
+        },
+    },
+    [5] = {
+        Name = 'AF-CPrioritySelection',
+        PrintConv = {
+            [1] = 'Release',
+            [2] = 'Focus',
+            [4] = 'Release + Focus',
+        },
+    },
+    [6] = {
+        Name = 'BlockShotAFResponse',
+        PrintConv = {
+            [1] = '1 (Quick)',
+            [2] = '2',
+            [3] = '3 (Normal)',
+            [4] = '4',
+            [5] = '5 (Delayed)',
+        },
+    },
 }
 
 -- Z-series distortion correction information (ref 28)
@@ -12866,6 +13637,7 @@ Nikon.ChromaticAberrationInfo = binaryDataAttrs {
 -- handheld captures range to about +/-100 pixels.  Adobe DNG Converter writes
 -- WarpRectilinear cx = 0.5 + x/width, cy = 0.5 + y/height from these values
 Nikon.OpticalCenterShift = binaryDataAttrs {
+    WRITABLE = 0,
     GROUPS = { [0] = 'MakerNotes', [2] = 'Camera' },
     [0] = {
         Name = 'OpticalCenterShiftVersion',
@@ -12873,11 +13645,13 @@ Nikon.OpticalCenterShift = binaryDataAttrs {
     },
     [0x04] = {
         Name = 'OpticalCenterShiftX',       -- pixels of the active image area
-        Format = 'rational64s',             -- den is always 256
+        Condition = valueCondition(function(_self, val) return not isMatch(val, [[(?s)^....\0\0\0\0]]) end),
+        Format = 'rational64s',             -- valid den is always 256
         PrintConv = function(_self, val) return sprintf('%.3f', val) end,
     },
     [0x0c] = {
         Name = 'OpticalCenterShiftY',
+        Condition = valueCondition(function(_self, val) return not isMatch(val, [[(?s)^....\0\0\0\0]]) end),
         Format = 'rational64s',
         PrintConv = function(_self, val) return sprintf('%.3f', val) end,
     },
@@ -13181,7 +13955,7 @@ Nikon.NCDT = {
         Binary = 1,
         RawConv = function(_self, val) if length(val) ~= 0 then return val end return nil end,
     },
-    NCM2 = { -- #PH (guess - have only seen 0 bytes)
+    NCM2 = { -- #PH/40 (1920x1080, or 0 bytes if PreviewImage isn't larger than this)
         Name = 'PreviewImage2',
         Groups = { [2] = 'Preview' },
         Format = 'undef',
@@ -13208,7 +13982,7 @@ Nikon.NCTG = {
         videos from some Nikon cameras.
     ]],
     [0x01] = 'Make',
-    [0x02] = 'Model',
+    [0x02] = { Name = 'Model', RawConv = function(self, val) self.Model = val; return val end },
     [0x03] = 'Software',
     [0x11] = {
         Name = 'CreateDate', -- #(guess, but matches QuickTime CreateDate)
@@ -13216,7 +13990,7 @@ Nikon.NCTG = {
         PrintConv = function(self, val) return self:ConvertDateTime(val) end,
     },
     [0x12] = {
-        Name = 'DateTimeOriginal', -- #(guess, but time is 1 sec before tag 0x11)
+        Name = 'DateTimeOriginal', -- #(1 sec before tag 0x11 for some models, same for Z6III)
         Description = 'Date/Time Original',
         Groups = { [2] = 'Time' },
         PrintConv = function(self, val) return self:ConvertDateTime(val) end,
@@ -13233,13 +14007,28 @@ Nikon.NCTG = {
         Groups = { [2] = 'Video' },
         PrintConv = function(_self, val) return int(val * 1000 + 0.5) / 1000 end,
     },
-    -- 0x17 - rational62u: same value as FrameRate
+    [0x17] = { -- #40 (same as FrameRate unless played back at a different rate)
+        Name = 'CaptureFrameRate',
+        Groups = { [2] = 'Video' },
+        PrintConv = function(_self, val) return int(val * 1000 + 0.5) / 1000 end,
+    },
     -- 0x18 - int16u: 1, 2
     [0x19] = {
         Name = 'TimeZone',
         Groups = { [2] = 'Time' },
     },
-    -- 0x21 - int16u: 1, 2
+    [0x21] = { -- #40 (Z6III)
+        Name = 'VideoCodec',
+        Groups = { [2] = 'Video' },
+        PrintConv = {
+            -- 1 - seen in older models
+            [2] = 'H.264',
+            [3] = 'H.265',
+            [17] = 'ProRes 422',
+            [33] = 'ProRes RAW',
+            [49] = 'N-RAW',
+        },
+    },
     [0x22] = {
         Name = 'FrameWidth',
         Groups = { [2] = 'Video' },
@@ -13248,8 +14037,38 @@ Nikon.NCTG = {
         Name = 'FrameHeight',
         Groups = { [2] = 'Video' },
     },
-    -- 0x24 - int16u: 1, 2
-    -- 0x31 - int16u: 0, 1, 2
+    [0x24] = { -- #40 (only distinguishes quality settings for N-RAW)
+        Name = 'VideoQuality',
+        Groups = { [2] = 'Video' },
+        PrintConv = {
+            [0] = 'n/a', -- (ProRes)
+            [1] = 'High',
+            [2] = 'Normal',
+        },
+    },
+    [0x25] = { -- #40 (Z6III)
+        Name = 'VideoBitDepth',
+        Groups = { [2] = 'Video' },
+    },
+    [0x26] = { -- #40 (Z6III)
+        Name = 'ToneMode',
+        Groups = { [2] = 'Video' },
+        PrintConv = {
+            [1] = 'SDR',
+            [2] = 'N-Log',
+            [3] = 'HLG',
+        },
+    },
+    [0x31] = { -- #40
+        Name = 'AudioCodec',
+        Groups = { [2] = 'Audio' },
+        PrintConv = {
+            [0] = 'None',
+            [1] = 'Linear PCM',
+            [2] = 'AAC',
+            [3] = 'Linear PCM 32-bit float', -- #PH
+        },
+    },
     [0x32] = { -- #(guess)
         Name = 'AudioChannels',
         Groups = { [2] = 'Audio' },
@@ -13262,8 +14081,8 @@ Nikon.NCTG = {
         Name = 'AudioSampleRate',
         Groups = { [2] = 'Audio' },
     },
-    -- 0x101 - int16u[4]: "160 120 1280 720", "160 120 3840 2160"
-    -- 0x102 - int16u[8]: "640 360 0 0 0 0 0 0", "640 360 1920 1080 0 0 0 0"
+    -- 0x101 - int16u[4]: width/height of ThumbnailImage and PreviewImage: "160 120 1280 720", "160 120 3840 2160"
+    -- 0x102 - int16u[8]: width/height of PreviewImage1 and PreviewImage2: "640 360 0 0 0 0 0 0", "640 360 1920 1080 0 0 0 0"
     [0x1001] = { -- #forum18025
         Name = 'Rating',
         Notes = '0 to 5 stars',
@@ -13279,7 +14098,46 @@ Nikon.NCTG = {
         Name = 'ElectronicVR',
         PrintConv = offOn,
     },
-    -- 0x1014 - int16u: 1
+    -- 0x1014 - int16u: 1 (17 or 18 for time-lapse movies?)
+    [0x1015] = { -- #40 (non-zero only in the MP4 proxy of a RAW video)
+        Name = 'ProxyMasterInfo',
+        Groups = { [2] = 'Video' },
+        Notes = [[
+            6 values: 1=proxy, and the VideoCodec, VideoQuality, VideoBitDepth, width and
+            height of the RAW video
+        ]],
+        RawConv = function(_self, val) if isMatch(val, '^0 0 ') then return nil end return val end,
+    },
+    -- 0x1016 - int16u: 0 (extended oversampling?)
+    [0x1017] = { -- #40 (N-RAW only)
+        Name = 'ColorTemperature',
+        RawConv = function(_self, val) if truthy(val) then return val end return nil end,
+    },
+    -- 0x1018 - undef[180]: N-RAW white balance table, 10 x { int16u Kelvin, rational64u red, rational64u blue }
+    -- 0x1019 - int16u: 0
+    [0x101a] = { -- #40 (Z6III)
+        Name = 'MovieAFSpeed',
+        PrintConv = function(_self, val) if num(val, '>') > 0 then return '+' .. str(val) end return val end,
+    },
+    [0x101b] = { -- #40 (Z6III)
+        Name = 'MovieAFSpeedApply',
+        PrintConv = {
+            [1] = 'Always',
+            [2] = 'Only During Recording',
+        },
+    },
+    [0x101c] = { -- #40 (Z6III)
+        Name = 'MovieAFTrackingSensitivity',
+        PrintConv = {
+            [1] = '1 (High)',
+            [2] = '2',
+            [3] = '3',
+            [4] = '4 (Normal)',
+            [5] = '5',
+            [6] = '6',
+            [7] = '7 (Low)',
+        },
+    },
     -- 0x1021 - int32u[32]: all zeros
 --
 -- 0x110**** tags correspond to 0x**** tags in Exif::Main
@@ -13307,6 +14165,7 @@ Nikon.NCTG = {
           -- 9 => 'Bulb', # (non-standard Canon value)
         },
     },
+    [0x1108832] = 'RecommendedExposureIndex', -- #40
     [0x1109204] = {
         Name = 'ExposureCompensation',
         PrintConv = function(_self, val) return Exif.PrintFraction(val) end,
@@ -13426,13 +14285,18 @@ Nikon.NCTG = {
         PrintConv = function(_self, val) val = subst(val, [[^(\d{2})]], '$1.') val = subst(val, '^0', '') return val end,
     },
     [0x2000005] = 'WhiteBalance',
-    [0x2000007] = { Name = 'FocusMode',    Writable = 'string' }, -- #34
+    [0x2000007] = { Name = 'FocusMode',    Writable = 'string', RawConv = function(self, val) self.FocusMode = val; return val end }, -- #34
     [0x200000b] = 'WhiteBalanceFineTune',
     [0x200001b] = {
         Name = 'CropHiSpeed',
         Writable = 'int16u',
         Count = 7,
         PrintConv = cropHiSpeed,
+    },
+    [0x200001c] = { -- #28/40
+        Name = 'ExposureTuning',
+        ValueConv = function(_self, val) local a, b, c = unpack('c3', val) if truthy(c) then return a * (b / c) end return 0 end,
+        PrintConv = function(_self, val) return Exif.PrintFraction(val) end,
     },
     [0x200001e] = {
         Name = 'ColorSpace',
@@ -13512,6 +14376,10 @@ Nikon.NCTG = {
             [5] = 'High',
         },
     },
+    [0x200002b] = { -- #PH/40
+        Name = 'DistortInfo',
+        SubDirectory = { TagTable = 'lexiftool.Nikon.DistortInfo' },
+    },
     [0x200002c] = {
         Name = 'UnknownInfo',
         SubDirectory = { TagTable = 'lexiftool.Nikon.UnknownInfo' },
@@ -13527,14 +14395,43 @@ Nikon.NCTG = {
     },
     [0x200003f] = 'WhiteBalanceFineTune',
     -- 0x200003f - rational64s[2]: "0 0"
-    -- 0x2000042 - undef[6]: "0100\x03\0"
+    [0x2000042] = { -- #40
+        Name = 'MeteringInfo',
+        SubDirectory = { TagTable = 'lexiftool.Nikon.MeteringInfo' },
+    },
     -- 0x2000043 - undef[12]: all zeros
-    -- 0x200004d - undef[84]: "0100\0\0\0\0x020100\0\0\0\x010100\0\0\0\x05\0\0\..."
+    [0x2000047] = { -- #40
+        Name = 'LensColorInfo',
+        SubDirectory = { TagTable = 'lexiftool.Nikon.LensColorInfo' },
+    },
+    [0x200004d] = { -- #40
+        Name = 'ErrorHistory',
+        SubDirectory = { TagTable = 'lexiftool.Nikon.ErrorHistory' },
+    },
     [0x200004e] = {
         Name = 'NikonSettings',
         SubDirectory = { TagTable = 'lexiftool.NikonSettings.Main' },
     },
-    -- 0x2000055 - undef[8]: "0100\x01\0\0\0"
+    [0x2000055] = { -- #40
+        Name = 'DiffractionInfo',
+        SubDirectory = { TagTable = 'lexiftool.Nikon.DiffractionInfo' },
+    },
+    [0x2000057] = { -- #40
+        Name = 'SkinSofteningInfo',
+        SubDirectory = { TagTable = 'lexiftool.Nikon.SkinSofteningInfo' },
+    },
+    [0x200005a] = { -- #40
+        Name = 'PortraitImpressionInfo',
+        SubDirectory = { TagTable = 'lexiftool.Nikon.PortraitImpressionInfo' },
+    },
+    [0x200005d] = { -- #40
+        Name = 'FlickerInfo',
+        SubDirectory = { TagTable = 'lexiftool.Nikon.FlickerInfo' },
+    },
+    [0x2000060] = { -- #40
+        Name = 'SubjectDetectionInfo',
+        SubDirectory = { TagTable = 'lexiftool.Nikon.SubjectDetectionInfo' },
+    },
     [0x2000083] = {
         Name = 'LensType',
         -- credit to Tom Christiansen (ref 7) for figuring this out...
@@ -13573,6 +14470,20 @@ Nikon.NCTG = {
             [8] = 'Fired, Commander Mode',
             [9] = 'Fired, TTL Mode',
             [18] = 'LED Light', -- #G.F. (movie LED light)
+        },
+    },
+    [0x200008b] = { -- #8/40
+        Name = 'LensFStops',
+        ValueConv = function(_self, val) local a, b, c = unpack('C3', val) if truthy(c) then return a * (b / c) end return 0 end,
+        PrintConv = function(_self, val) return sprintf('%.2f', val) end,
+    },
+    [0x2000091] = { -- #28/40
+        Name = 'ShotInfoZ6III',
+        Condition = valueCondition(function(_self, val) return isMatch(val, [[^0809]]) end),
+        SubDirectory = {
+            TagTable = 'lexiftool.Nikon.ShotInfoZ6III',
+            DecryptStart = 4,
+            ByteOrder = 'LittleEndian',
         },
     },
     [0x2000098] = {
@@ -13712,6 +14623,16 @@ Nikon.NCTG = {
             [6] = 'High',
         },
     },
+    [0x20000b6] = { -- #PH/40
+        Name = 'PowerUpTime',
+        Groups = { [2] = 'Time' },
+        Notes = 'date/time when camera was last powered up',
+        RawConv = function(_self, val)
+            if length(val) < 7 then return val end
+            return sprintf('%.4d:%.2d:%.2d %.2d:%.2d:%.2d', unpack('nC5', val))
+        end,
+        PrintConv = function(self, val) return self:ConvertDateTime(val) end,
+    },
     [0x20000b7] = {{
         Name = 'AFInfo2',
         --  LiveView-enabled DSLRs introduced starting in 2007 (D3/D300)
@@ -13739,11 +14660,19 @@ Nikon.NCTG = {
         Condition = valueCondition(function(_self, val) return isMatch(val, [==[^040[012]]==]) end),
         SubDirectory = { TagTable = 'lexiftool.Nikon.AFInfo2V0400' },
     }},
+    [0x20000b9] = { -- #28/40
+        Name = 'AFTune',
+        SubDirectory = { TagTable = 'lexiftool.Nikon.AFTune' },
+    },
     -- 0x20000c0 - undef[8]:
     --    34 01 0c 00 90 01 0c 00
     --    34 01 0c 00 9c 01 0c 00
     --    3c 01 0c 00 9c 01 0c 00
     --    3c 01 0c 00 a8 01 0c 00
+    [0x20000c0] = { -- #40
+        Name = 'NativeISOInfo',
+        SubDirectory = { TagTable = 'lexiftool.Nikon.NativeISOInfo' },
+    },
     [0x20000c3] = {
         Name = 'BarometerInfo',
         SubDirectory = {
@@ -14477,7 +15406,11 @@ local function GetTagEnd(tagTablePtr, tagID, ignoreSubdir)
     end
     local sz = FormatSize(fmt)
     if not truthy(sz) then return nil end
-    return int(tagID) + sz * nm
+    -- (upstream: the tag ID is taken as the byte offset whatever the FORMAT of
+    --  the table, so only part of an encrypted directory with int32u entries
+    --  is decrypted -- %RecordingInfoZ6III -- and the rest reads as garbage)
+    local increment = tagTablePtr.FORMAT and FormatSize(tagTablePtr.FORMAT) or 1
+    return int(tagID) * increment + sz * nm
 end
 
 --------------------------------------------------------------------------------

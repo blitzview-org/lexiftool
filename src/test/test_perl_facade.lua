@@ -304,6 +304,33 @@ is(65535, perl.hex('ff_ff'), 'hex ignores underscores')
 is(0, perl.hex(''), 'hex of empty string is 0')
 is(18, perl.hex('12zz'), 'hex stops at the first non-hex character')
 is(16, perl.hex('x10'), 'hex with x prefix')
+-- the warnings of hex and oct (expectations from perl)
+do
+    local function warnings(func, str)
+        local msgs, old = {}, perl.SIG.__WARN__
+        perl.SIG.__WARN__ = function(msg) msgs[#msgs + 1] = (msg:gsub(' at .*', '')) end
+        local val = func(str)
+        perl.SIG.__WARN__ = old
+        return perl.str(val) .. '|' .. table.concat(msgs, '|')
+    end
+    is("18|Illegal hexadecimal digit 'g' ignored", warnings(perl.hex, '12g4'), 'hex warns for an illegal digit')
+    is("0|Illegal hexadecimal digit '#' ignored", warnings(perl.hex, '#000'), 'hex warns with no digit at all')
+    is("1|Illegal hexadecimal digit '_' ignored", warnings(perl.hex, '1_'), 'hex warns for a trailing underscore')
+    is("0|Illegal hexadecimal digit 'x' ignored", warnings(perl.hex, '0x'), 'hex warns for a prefix alone')
+    is('1|', warnings(perl.hex, '1\0'), 'hex is silent about a NUL')
+    is('0|', warnings(perl.hex, ''), 'hex is silent about an empty string')
+    is('4294967295|', warnings(perl.hex, 'ffffffff'), 'hex is silent up to 32 bits')
+    is('8589934591|Hexadecimal number > 0xffffffff non-portable', warnings(perl.hex, '1ffffffff'),
+       'hex warns beyond 32 bits')
+    is('18446744073709551615|Hexadecimal number > 0xffffffff non-portable',
+       warnings(perl.hex, 'ffffffffffffffff'), 'hex warns once up to 64 bits')
+    is('3.68934881474191e+19|Integer overflow in hexadecimal number|Hexadecimal number > 0xffffffff non-portable',
+       warnings(perl.hex, '1ffffffffffffffff'), 'hex warns twice beyond 64 bits')
+    is("7|Illegal octal digit '8' ignored", warnings(perl.oct, '789'), 'oct warns for an 8')
+    is('10|', warnings(perl.oct, '12g4'), 'oct is silent about any other character')
+    is("1|Illegal binary digit '2' ignored", warnings(perl.oct, '0b12'), 'oct warns for a binary digit')
+    is("1|Illegal hexadecimal digit 'z' ignored", warnings(perl.oct, '0x1z'), 'oct warns for a hex digit')
+end
 is('abc', perl.lc('AbC'), 'lc')
 is('', perl.lc(nil), 'lc of undef')
 is('2', perl.lc(2.0), 'lc of a float with an integer value')

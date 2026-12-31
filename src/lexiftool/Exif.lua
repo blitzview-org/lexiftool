@@ -742,13 +742,8 @@ Exif.Main = {
             Condition = function(self)
                 local tf = self.TIFF_TYPE
                 local dir = self.DIR_NAME
-                -- (upstream's `$$self{Compression}` is the value found in the
-                --  *current* directory -- for a DNG SubIFD1/SubIFD2 its own
-                --  Compression=7 entry precedes this 0x111, so the value is 7
-                --  here, not the IFD0 primary-slot value -- find it by group)
-                local comp = self:FindValue('Compression', dir)
                 return not (tf == 'CR2' and dir == 'IFD0') and
-                    not (matches(tf, [[^(DNG|TIFF)$]]) and perlStr(comp) == '7' and perlStr(self:FindValue('SubfileType', dir)) ~= '0') and
+                    not (matches(tf, [[^(DNG|TIFF)$]]) and perlStr(self.Compression) == '7' and perlStr(self.SubfileType) ~= '0') and
                     not (tf == 'APP1' and dir == 'IFD2')
             end,
             Name = 'StripOffsets',
@@ -860,9 +855,8 @@ Exif.Main = {
             Condition = function(self)
                 local tf = self.TIFF_TYPE
                 local dir = self.DIR_NAME
-                local comp = self:FindValue('Compression', dir)
                 return not (tf == 'CR2' and dir == 'IFD0') and
-                    not (matches(tf, [[^(DNG|TIFF)$]]) and perlStr(comp) == '7' and perlStr(self:FindValue('SubfileType', dir)) ~= '0') and
+                    not (matches(tf, [[^(DNG|TIFF)$]]) and perlStr(self.Compression) == '7' and perlStr(self.SubfileType) ~= '0') and
                     not (tf == 'APP1' and dir == 'IFD2')
             end,
             Name = 'StripByteCounts',

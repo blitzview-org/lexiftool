@@ -84,6 +84,7 @@ function Rawzor.ProcessRWZ(et, dirInfo)
     if ExifTool.perlTruthy(rwzSize) then
         et:HandleTag(tagTablePtr, 'CompressionFactor', origSize / rwzSize)
     end
+    if origSize > 200000000 then et:Warn('Original file too large to extract metadata'); return 1 end
     -- check version numbers
     if reqVers > implementedRawzorVersion then
         et:Warn('Version ' .. ExifTool.NumStr(reqVers) .. ' Rawzor images not yet supported')
@@ -127,7 +128,9 @@ function Rawzor.ProcessRWZ(et, dirInfo)
         n3, buff = raf:Read(len)
         if not (n3 == len and
             end0 + (end1 - pos1) + (origSize - pos2) == metaSize and
-            end0 <= pos1 and pos1 <= end1 and end1 <= pos2)
+            end0 <= pos1 and pos1 <= end1 and end1 <= pos2 and
+            pos2 <= origSize and
+            metaSize + (pos1 - end0) + (pos2 - end1) == origSize)
         then
             et:Warn('Error reading image metadata')
             return 1

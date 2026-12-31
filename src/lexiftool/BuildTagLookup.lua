@@ -161,7 +161,7 @@ local function convRef(conv)
     return 'HASH'
 end
 
-BuildTagLookup.VERSION = '3.72'
+BuildTagLookup.VERSION = '3.73'
 
 -- (upstream predeclares `sub NumbersFirst($$); sub SortedTagTablekeys($);`;
 --  the package subs below are bound to these file-scope locals right after
@@ -1909,7 +1909,7 @@ function BuildTagLookup:WriteTagLookup(file)
 -- write the tag lookup table
 --
     -- verify that certain critical tag names aren't duplicated
-    for _, tag in ipairs({ 'filename', 'directory' }) do
+    for _, tag in ipairs({ 'filename', 'directory', 'hardlink', 'symlink' }) do
         if tagLookup[tag] then
             local n = #perl.keys(tagLookup[tag])
             if n > 1 then warn('Warning: ' .. n .. " writable '" .. tag .. "' tags!\n") end

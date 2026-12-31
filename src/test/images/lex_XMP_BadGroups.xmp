@@ -1,0 +1,16 @@
+<?xpacket begin='' id='W5M0MpCehiHzreSzNTczkc9d'?>
+<x:xmpmeta xmlns:x='adobe:ns:meta/'>
+<rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>
+<rdf:Description rdf:about=''
+  xmlns:Odd='http://ns.exiftool.org/EX!IF /I.F,D0/1.0/'
+  xmlns:Empty='http://ns.exiftool.org/!!!/.../1.0/'
+  xmlns:NOTES='http://example.com/notes/'
+  xmlns:GROUPS='http://example.com/groups/'>
+ <Odd:Make>LexiOdd</Odd:Make>
+ <Empty:Model>LexiEmpty</Empty:Model>
+ <NOTES:First>note</NOTES:First>
+ <GROUPS:Second>group</GROUPS:Second>
+</rdf:Description>
+</rdf:RDF>
+</x:xmpmeta>
+<?xpacket end='w'?>

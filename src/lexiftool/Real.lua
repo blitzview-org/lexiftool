@@ -458,7 +458,7 @@ function Real.ProcessRealMeta(et, dirInfo, tagTablePtr)
         valuePos = valuePos + pos
         subPropPos = subPropPos + pos -- luacheck: ignore 311
         -- validate what we have read so far
-        if pos + size > dirEnd then break end
+        if size < 28 or pos + size > dirEnd then break end
         if pos + 28 + nameLen > dirEnd then break end
         if valuePos <  pos + 28 + nameLen then break end
         if valuePos + 4 > dirEnd then break end

@@ -183,6 +183,11 @@ local UPSTREAM_FIXES = {
         end
         return s
     end,
+    -- EXE.pm: the hex variant of PDBModifyDate lacks its Format, in the
+    -- DebugRSDS and the DebugNB10 table
+    function(s)
+        return (s:gsub("( <tag id='0' name='PDBModifyDate' index='1' type=)'int8u'", "%1'int32u'"))
+    end,
 }
 local function fixUpstream(s)
     for _, f in ipairs(UPSTREAM_FIXES) do

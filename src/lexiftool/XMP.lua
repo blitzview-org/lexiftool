@@ -3779,7 +3779,8 @@ function XMP.FoundXMP(et, tagTablePtr, props, val, attrs)
 
     -- translate namespace if necessary
     if stdXlatNS[ns] then ns = stdXlatNS[ns] end
-    local info = tagTablePtr[ns]
+    local info
+    if not ExifTool.specialTags[ns] then info = tagTablePtr[ns] end
     local table_, added, xns, tagID
     if info then
         table_ = info.SubDirectory and info.SubDirectory.TagTable
@@ -3960,6 +3961,11 @@ function XMP.FoundXMP(et, tagTablePtr, props, val, attrs)
             end
             if g0 then
                 local grps = { [0] = g0, [1] = g1 }
+            -- (protect against garbage in group names)
+            for i = 0, 1 do
+                grps[i] = tr(grps[i], '-_0-9A-Za-z', '', 'dc')
+                if length(grps[i]) == 0 then grps[i] = 'XMP' end
+            end
                 -- apply a little magic to recover original group names
                 -- from this exiftool-written RDF/XML file
                 if grps[1] == 'System' then

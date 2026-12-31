@@ -629,7 +629,7 @@ function Geotag.LoadTrackLog(et, val)
                                 local t = begin + (time - begin) * (i / #saveFix)
                                 local f = { }
                                 f.lon, f.lat, f.alt = saveFix[i + 1][1], saveFix[i + 1][2], saveFix[i + 1][3]
-                                if i == 0 and points[t] then t = t + 0.001 end -- (avoid dupicates)
+                                if i == 0 and points[t] then t = t + 0.001 end -- (avoid duplicates)
                                 f.span = timeSpan
                                 points[t] = f
                                 fixTimes[#fixTimes + 1] = t

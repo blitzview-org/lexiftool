@@ -1430,7 +1430,17 @@ CanonCustom.Functions2 = {
             Name = 'UsableShootingModes',
             Condition = valueCondition(function(_self, _val, _format, count) return count == 1 end),
             Count = 1,
-            PrintConv = function(_self, val) return sprintf('Flags 0x%x', val) end,
+            PrintConv = { BITMASK = { -- #github564 (NC, decoded for R1)
+                [0] = 'P',
+                [1] = 'Tv',
+                [2] = 'Av',
+                [3] = 'M',
+                [4] = 'Bulb',
+                [5] = 'C1',
+                [6] = 'C2',
+                [7] = 'C3',
+                [8] = 'Fv',
+            }},
             PrintConvInv = function(_self, val)
                 local h = matches(val, [[(?i)0x([\dA-F]+)]])
                 if h then return perl.hex(h) end
@@ -1441,7 +1451,17 @@ CanonCustom.Functions2 = {
             Count = 2,
             PrintConv = {
                 disableEnable,
-                function(_self, val) return sprintf('Flags 0x%x', val) end, -- (M, Tv, Av, P, Bulb)
+                { BITMASK = { -- #github564 (R1)
+                    [0] = 'P',
+                    [1] = 'Tv',
+                    [2] = 'Av',
+                    [3] = 'M',
+                    [4] = 'Bulb',
+                    [5] = 'C1',
+                    [6] = 'C2',
+                    [7] = 'C3',
+                    [8] = 'Fv',
+                }},
             },
             PrintConvInv = {
                 false,
@@ -2731,7 +2751,7 @@ CanonCustom.Functions2 = {
     },
     [0x070c] = { -- new for 7D
         Name = 'CustomControls',
-        -- (too much stuff to decode)
+        -- (too much stuff to decode) - see github565
     },
     [0x0711] = { -- (M)
         Name = 'ShutterReleaseWithoutLens',

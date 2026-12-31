@@ -163,7 +163,7 @@ local function SetBits(bits, num, id)
         local n = num
         if n + b > 8 then n = 8 - b end     -- num bits to write in this byte
         num = num - n                       -- num bits remaining to write
-        local mask = 0xff >> (8 - n)        -- mask for bits to use
+        local mask = 0xff >> (8 - n)        -- mask for bits to set
         -- add bits to current byte
         byte = byte | (((val >> num) & mask) << (8 - n - b))
         if i < length(dataPt) then
